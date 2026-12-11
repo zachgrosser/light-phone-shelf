@@ -27,8 +27,7 @@ internal fun AboutContent(onBack: () -> Unit) {
                 "your wishlist, and open in any spreadsheet app.\n\n" +
                 "To download them, open Light's Tool Manager on a computer on the same Wi-Fi " +
                 "and choose Shelf. They're served from the phone; nothing is kept on Light's " +
-                "dashboard.\n\n" +
-                "To keep a copy in your own cloud storage, turn on Shelf in Settings → Backups → Sources.",
+                "dashboard.",
         )
         Section(
             "Import",
