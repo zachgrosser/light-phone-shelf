@@ -58,7 +58,7 @@ private fun LibraryEmptyPreview() = ShelfTheme {
 @LightDevicePreviews
 @Composable
 private fun ViewPickerPreview() = ShelfTheme {
-    ViewPickerContent(MediaType.Book, ShelfView.Unread, {}, {})
+    ViewPickerContent(MediaType.Book, {}, {})
 }
 
 @LightDevicePreviews
