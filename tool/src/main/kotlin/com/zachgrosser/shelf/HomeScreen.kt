@@ -1,0 +1,101 @@
+package com.zachgrosser.shelf
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewModelScope
+import com.thelightphone.sdk.InitialScreen
+import com.thelightphone.sdk.LightScreen
+import com.thelightphone.sdk.LightViewModel
+import com.thelightphone.sdk.SealedLightActivity
+import com.thelightphone.sdk.ui.LightBarButton
+import com.thelightphone.sdk.ui.LightIcons
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class HomeState(
+    val loaded: Boolean = false,
+    val items: List<Item> = emptyList(),
+    val messages: List<String> = emptyList(),
+)
+
+// The first screen stays open underneath the others, so it's the one that imports uploads.
+class HomeViewModel(private val store: ShelfStore, private val files: LibraryFiles) : LightViewModel<Unit>() {
+
+    private val _state = MutableStateFlow(HomeState())
+    val state: StateFlow<HomeState> = _state
+
+    init {
+        viewModelScope.launch {
+            var exported = false
+            ShelfStore.changed.collect {
+                val items = store.items()
+                _state.update { it.copy(loaded = true, items = items) }
+                // Once a launch, in case the files were deleted or came from an older version.
+                if (!exported) {
+                    files.export(items)
+                    exported = true
+                }
+            }
+        }
+        viewModelScope.launch { ShelfEntryPoint.uploads.collect { importUploads() } }
+    }
+
+    private suspend fun importUploads() {
+        val messages = files.importUploads(store)
+        if (messages.isNotEmpty()) _state.update { it.copy(messages = messages) }
+    }
+
+    fun clearMessages() = _state.update { it.copy(messages = emptyList()) }
+}
+
+@InitialScreen
+class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeViewModel>(sealedActivity) {
+
+    override val viewModelClass: Class<HomeViewModel>
+        get() = HomeViewModel::class.java
+
+    override fun createViewModel() = HomeViewModel(lightContext.shelfStore(), LibraryFiles(lightContext.fileShare))
+
+    @Composable
+    override fun Content() {
+        val state by viewModel.state.collectAsState()
+        ShelfTheme {
+            HomeContent(
+                state = state,
+                onLibrary = { type ->
+                    viewModel.clearMessages()
+                    navigateTo({ LibraryScreen(it, type) })
+                },
+                onSettings = {
+                    viewModel.clearMessages()
+                    navigateTo({ SettingsScreen(it) })
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun HomeContent(state: HomeState, onLibrary: (MediaType) -> Unit, onSettings: () -> Unit) {
+    ShelfPage(
+        title = "Shelf",
+        onBack = null,
+        rightButton = LightBarButton.LightIcon(icon = LightIcons.SETTINGS, onClick = onSettings, contentDescription = "Settings"),
+    ) {
+        state.messages.forEach { StatusLine(it) }
+        if (!state.loaded) return@ShelfPage
+        MediaType.entries.forEach { type ->
+            ListRow(title = type.title, detail = libraryDetail(type, state.items), onClick = { onLibrary(type) })
+        }
+    }
+}
+
+// "12 books, 3 on wishlist"
+fun libraryDetail(type: MediaType, items: List<Item>): String {
+    val ofType = items.filter { it.type == type }
+    val wishlist = ofType.count { !it.owned }
+    return type.count(ofType.size - wishlist) + if (wishlist > 0) ", $wishlist on wishlist" else ""
+}

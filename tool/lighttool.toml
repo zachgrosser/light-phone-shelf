@@ -1,10 +1,13 @@
 [tool]
-id = "com.example.mytool"
-label = "Light SDK Tool"
+id = "com.zachgrosser.shelf"
+label = "Shelf"
 versionCode = 1
-versionName = "1.0.0"
-permissions = ["android.permission.INTERNET"]
-capabilities = []
-# for the LightOS emulator, use the line below and build with -DlightSdk.allowAltServerPackage=true
+versionName = "0.1.0"
+# INTERNET: look things up on Open Library, MusicBrainz, Wikidata and UPCitemdb. CAMERA: scan barcodes.
+permissions = ["android.permission.INTERNET", "android.permission.CAMERA"]
+# tool-manager-provider: a CSV per library to download, and an Import folder, in Light's Tool Manager.
+capabilities = ["tool-manager-provider"]
+# LightOS on a real Light Phone III. For the LightOS emulator, use the line below instead
+# and build with -DlightSdk.allowAltServerPackage=true
 # serverPackage = "com.thelightphone.sdk.emulator"
 serverPackage = "com.lightos"
