@@ -12,7 +12,8 @@ object Csv {
     fun header(type: MediaType): List<String> = if (type.hasRead) {
         listOf("id", "type", "title", "subtitle", "author", "genre", "year", "publisher", "pages", "isbn", "read", "wishlist", "notes", "added")
     } else {
-        listOf("id", "type", "title", "artist", "genre", "year", "label", "tracks", "barcode", "wishlist", "notes", "added")
+        // artist, label, tracks for music; director, studio, minutes for video.
+        listOf("id", "type", "title", type.creator.lowercase(), "genre", "year", type.publisher.lowercase(), type.length.lowercase(), "barcode", "wishlist", "notes", "added")
     }
 
     private enum class Column(vararg val names: String) {
@@ -20,11 +21,11 @@ object Csv {
         Type("type", "format", "media", "media type"),
         Title("title", "book title", "album", "name"),
         Subtitle("subtitle"),
-        Creator("author", "authors", "author(s)", "writer", "artist", "artists", "band"),
+        Creator("author", "authors", "author(s)", "writer", "artist", "artists", "band", "director", "directors"),
         Genre("genre", "genres", "category", "categories", "style"),
         Year("year", "year published", "original publication year", "published", "released", "release year"),
-        Publisher("publisher", "label", "record label"),
-        Length("pages", "number of pages", "page count", "tracks", "track count"),
+        Publisher("publisher", "label", "record label", "studio"),
+        Length("pages", "number of pages", "page count", "tracks", "track count", "minutes", "runtime", "running time"),
         Isbn13("isbn13", "isbn-13", "isbn 13"),
         Code("isbn", "isbn10", "isbn-10", "barcode", "upc", "ean"),
         Read("read"),

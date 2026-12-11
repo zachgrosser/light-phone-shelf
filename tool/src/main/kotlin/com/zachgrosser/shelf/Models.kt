@@ -2,8 +2,9 @@ package com.zachgrosser.shelf
 
 import kotlinx.serialization.Serializable
 
-// Each type is its own library. Music shares the book fields under other names: the artist
-// is the creator, the label the publisher, tracks the length and the barcode the code.
+// Each type is its own library. Music and video share the book fields under other names:
+// the artist or director is the creator, the label or studio the publisher, tracks or
+// minutes the length, and the barcode the code.
 enum class MediaType(
     val title: String,
     val noun: String,
@@ -18,10 +19,15 @@ enum class MediaType(
     Book("Books", "book", "books", "Author", "Publisher", "Pages", "ISBN", "Published", "books.csv"),
     CD("CDs", "CD", "CDs", "Artist", "Label", "Tracks", "Barcode", "Released", "cds.csv"),
     Cassette("Cassettes", "cassette", "cassettes", "Artist", "Label", "Tracks", "Barcode", "Released", "cassettes.csv"),
-    Vinyl("Vinyl", "record", "records", "Artist", "Label", "Tracks", "Barcode", "Released", "vinyl.csv");
+    Vinyl("Vinyl", "record", "records", "Artist", "Label", "Tracks", "Barcode", "Released", "vinyl.csv"),
+    DVD("DVDs", "DVD", "DVDs", "Director", "Studio", "Minutes", "Barcode", "Released", "dvds.csv"),
+    BluRay("Blu-rays", "Blu-ray", "Blu-rays", "Director", "Studio", "Minutes", "Barcode", "Released", "blu-rays.csv"),
+    VHS("VHS", "VHS tape", "VHS tapes", "Director", "Studio", "Minutes", "Barcode", "Released", "vhs.csv");
 
-    // Only books are read; music is just owned or wished for.
+    // Only books are read; music and video are just owned or wished for.
     val hasRead: Boolean get() = this == Book
+
+    val isMusic: Boolean get() = this == CD || this == Cassette || this == Vinyl
 
     val heading: String get() = noun.replaceFirstChar { it.uppercase() }
 
@@ -35,6 +41,9 @@ enum class MediaType(
         fun parse(text: String?): MediaType? {
             val words = text.orEmpty().lowercase().split(WORDS).map { it.replace(MULTIPLE, "") }.toSet()
             return when {
+                words.any { it in setOf("vhs", "videocassette", "videotape") } -> VHS
+                words.any { it in setOf("bluray", "blu", "bd") } -> BluRay
+                words.any { it in setOf("dvd", "dvds") } -> DVD
                 words.any { it in setOf("cassette", "cassettes", "cass", "tape", "tapes") } -> Cassette
                 words.any { it in setOf("cd", "cds", "cdr") } -> CD
                 words.any { it in setOf("vinyl", "lp", "lps", "record", "records") } -> Vinyl
@@ -64,8 +73,8 @@ data class Item(
     val addedAt: Long = 0,
 )
 
-// Something found on Open Library or MusicBrainz, before it's saved. [ref] is the catalog's
-// own id, for filling in details later.
+// Something found in a catalog, before it's saved. [ref] is the catalog's own id, for filling
+// in details later, and [about] a line for the search results that isn't kept.
 data class Candidate(
     val title: String,
     val subtitle: String = "",
@@ -76,6 +85,7 @@ data class Candidate(
     val length: String = "",
     val code: String = "",
     val ref: String = "",
+    val about: String = "",
 ) {
     fun toItem(id: String, type: MediaType, owned: Boolean, addedAt: Long) = Item(
         id = id,
@@ -202,13 +212,13 @@ enum class TagKind { Creator, Genre }
 private val AUTHOR_SEPARATORS = Regex("\\s*(,|;|&|\\band\\b)\\s*")
 private val GENRE_SEPARATORS = Regex("\\s*[,;/]\\s*")
 
-// "Neil Gaiman, Terry Pratchett" is two authors, but "Simon & Garfunkel" is one artist.
-// "Fantasy, Children's" is two genres.
+// "Neil Gaiman, Terry Pratchett" is two authors (directors too), but "Simon & Garfunkel" is
+// one artist. "Fantasy, Children's" is two genres.
 fun tagsOf(item: Item, kind: TagKind): List<String> {
     val parts = when {
         kind == TagKind.Genre -> item.genre.split(GENRE_SEPARATORS)
-        item.type.hasRead -> item.creator.split(AUTHOR_SEPARATORS)
-        else -> listOf(item.creator)
+        item.type.isMusic -> listOf(item.creator)
+        else -> item.creator.split(AUTHOR_SEPARATORS)
     }
     return parts.map { it.trim() }
         .filter { it.isNotEmpty() && !(kind == TagKind.Creator && it.equals("others", ignoreCase = true)) }

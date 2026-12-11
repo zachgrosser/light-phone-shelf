@@ -22,7 +22,8 @@ private val SAMPLE_RECORDS = listOf(
     Item("7", MediaType.Vinyl, "Tusk", creator = "Fleetwood Mac", genre = "Soft rock", owned = false),
 )
 
-private val SAMPLE_ALL = SAMPLE_BOOKS + SAMPLE_RECORDS + Item("8", MediaType.CD, "OK Computer", creator = "Radiohead")
+private val SAMPLE_ALL = SAMPLE_BOOKS + SAMPLE_RECORDS + Item("8", MediaType.CD, "OK Computer", creator = "Radiohead") +
+    Item("9", MediaType.DVD, "The Matrix", creator = "Lana Wachowski, Lilly Wachowski")
 
 @LightDevicePreviews
 @Composable
@@ -110,6 +111,16 @@ private fun PreviewCdPreview() = ShelfTheme {
     PreviewContent(
         MediaType.CD,
         PreviewState.Ready(Candidate("OK Computer", creator = "Radiohead", genre = "Alternative rock, Art rock", year = "1997", publisher = "Parlophone", length = "12", code = "724385522925")),
+        wishlistFirst = false, {}, {}, {},
+    )
+}
+
+@LightDevicePreviews
+@Composable
+private fun PreviewFilmPreview() = ShelfTheme {
+    PreviewContent(
+        MediaType.DVD,
+        PreviewState.Ready(Candidate("The Matrix", creator = "Lana Wachowski, Lilly Wachowski", genre = "Science fiction, Thriller", year = "1999", publisher = "Village Roadshow Pictures", length = "136", code = "883929780594")),
         wishlistFirst = false, {}, {}, {},
     )
 }

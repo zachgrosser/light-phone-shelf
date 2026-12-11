@@ -144,7 +144,7 @@ internal fun PreviewContent(
 internal fun NotFoundContent(type: MediaType, code: String, onManual: () -> Unit, onBack: () -> Unit) {
     ShelfPage(title = "Not found", onBack = onBack) {
         val label = if (type.hasRead) "ISBN" else "barcode"
-        Note("${Catalog.of(type).name} doesn't have $label $code. You can add it yourself; Shelf keeps the $label.")
+        Note("${Catalog.of(type).codeSource} doesn't have $label $code. Try searching instead, or add it yourself; Shelf keeps the $label.")
         ActionRow("Enter it yourself", onManual)
     }
 }
@@ -246,7 +246,7 @@ internal fun ResultsContent(
                 state.results.forEach { candidate ->
                     ListRow(
                         title = candidate.title,
-                        detail = listOf(candidate.creator, candidate.year).filter { it.isNotEmpty() }.joinToString(" · "),
+                        detail = candidate.about.ifEmpty { listOf(candidate.creator, candidate.year).filter { it.isNotEmpty() }.joinToString(" · ") },
                         onClick = { onPick(candidate) },
                     )
                 }

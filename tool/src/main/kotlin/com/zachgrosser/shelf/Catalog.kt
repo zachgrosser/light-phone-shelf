@@ -17,9 +17,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-// Where details come from: Open Library for books, MusicBrainz for music.
+// Where details come from: Open Library for books, MusicBrainz for music, Wikidata for video.
 interface Catalog {
     val name: String
+
+    // Who's asked about a scanned barcode, when that's someone else.
+    val codeSource: String get() = name
 
     // null when the catalog doesn't know the code.
     suspend fun byCode(code: String): Result<Candidate?>
@@ -30,22 +33,26 @@ interface Catalog {
     suspend fun complete(candidate: Candidate): Candidate = candidate
 
     companion object {
-        fun of(type: MediaType): Catalog = if (type == MediaType.Book) OpenLibraryApi() else MusicBrainzApi(type)
+        fun of(type: MediaType): Catalog = when {
+            type == MediaType.Book -> OpenLibraryApi()
+            type.isMusic -> MusicBrainzApi(type)
+            else -> WikidataApi()
+        }
     }
 }
 
-class BusyException : Exception("The catalog asked us to slow down")
+class BusyException(val service: String? = null) : Exception("${service ?: "The catalog"} asked us to slow down")
 
 class CatalogHttpException(val status: Int) : Exception("The catalog answered HTTP $status")
 
 fun errorMessage(error: Throwable, catalog: String): String = when (error) {
-    is BusyException -> "$catalog is busy. Try again in a minute."
+    is BusyException -> "${error.service ?: catalog} is busy. Try again in a minute."
     is CatalogHttpException -> "$catalog answered with an error (${error.status}). Try again later."
     is IOException -> "Couldn't reach $catalog. Check the phone is online."
     else -> "Something went wrong looking that up."
 }
 
-// Both catalogs ask for a User-Agent that says who we are.
+// Every catalog asks for a User-Agent that says who we are.
 internal val catalogClient = HttpClient(OkHttp) {
     install(HttpTimeout) {
         connectTimeoutMillis = 10_000

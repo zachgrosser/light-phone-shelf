@@ -72,6 +72,13 @@ class ModelsTest {
     }
 
     @Test
+    fun `directors split like authors`() {
+        val film = Item("f", MediaType.DVD, "The Matrix", creator = "Lana Wachowski, Lilly Wachowski")
+        assertEquals(listOf("Lana Wachowski", "Lilly Wachowski"), tagsOf(film, TagKind.Creator))
+        assertEquals(listOf(Status.Owned, Status.Wishlist), Status.choices(MediaType.VHS))
+    }
+
+    @Test
     fun `tags stay inside one library`() {
         val all = books + Item("r", MediaType.CD, "The Hobbit soundtrack", genre = "Fantasy, Humor")
         assertEquals(listOf("4"), itemsWithTag(MediaType.Book, TagKind.Genre, "Humor", all).map { it.id })
@@ -85,7 +92,10 @@ class ModelsTest {
         assertEquals(MediaType.Cassette, MediaType.parse("Cass, Album"))
         assertEquals(MediaType.Book, MediaType.parse("Paperback"))
         assertEquals(MediaType.CD, MediaType.parse("CD"))
-        assertEquals(null, MediaType.parse("Blu-ray"))
+        assertEquals(MediaType.BluRay, MediaType.parse("Blu-ray"))
+        assertEquals(MediaType.DVD, MediaType.parse("DVD-Video"))
+        assertEquals(MediaType.VHS, MediaType.parse("VHS"))
+        assertEquals(null, MediaType.parse("Laserdisc"))
     }
 
     @Test
@@ -189,6 +199,18 @@ class CsvTest {
         // Read back into a shelf that has neither, under the wrong default: the type column wins.
         val result = Csv.merge(emptyList(), vinyl, MediaType.Book, newId, now = 0)
         assertEquals(items[1], result.items.single())
+    }
+
+    @Test
+    fun `video files name their columns for film`() {
+        assertEquals(
+            listOf("id", "type", "title", "director", "genre", "year", "studio", "minutes", "barcode", "wishlist", "notes", "added"),
+            Csv.header(MediaType.BluRay),
+        )
+        val film = Item("m", MediaType.BluRay, "The Matrix", creator = "Lana Wachowski, Lilly Wachowski", length = "136")
+        assertEquals(film, Csv.merge(emptyList(), Csv.encode(listOf(film), MediaType.BluRay), MediaType.Book, newId, now = 0).items.single())
+        assertEquals(MediaType.BluRay, LibraryFiles.typeFromName("blu-rays.csv"))
+        assertEquals(MediaType.DVD, LibraryFiles.typeFromName("dvds.csv"))
     }
 
     @Test

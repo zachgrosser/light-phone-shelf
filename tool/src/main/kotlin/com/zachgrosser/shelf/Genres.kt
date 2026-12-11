@@ -76,3 +76,23 @@ object Genres {
         return (specific.ifEmpty { ranked }).take(max).joinToString(", ")
     }
 }
+
+// Wikidata gives films long genre lists ("cyberpunk", "dystopian film", "action thriller").
+// Keep the two broadest, most telling ones.
+object FilmGenres {
+
+    private val BROAD = listOf(
+        "science fiction", "fantasy", "horror", "animated", "documentary", "western", "war",
+        "musical", "crime", "mystery", "thriller", "romance", "comedy", "action", "adventure",
+        "drama", "family", "children's", "sitcom", "mockumentary", "anime",
+    )
+    private val SUFFIX = Regex("\\s+(film|television series|television program|series|anime and manga)$")
+
+    fun from(labels: List<String>, max: Int = 2): String {
+        val names = labels.map { it.lowercase().trim().replace(SUFFIX, "") }.distinct()
+        val broad = BROAD.filter { it in names }
+        return (broad.ifEmpty { names.take(1) })
+            .take(max)
+            .joinToString(", ") { it.replaceFirstChar { c -> c.uppercase() } }
+    }
+}

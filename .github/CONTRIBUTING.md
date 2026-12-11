@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for wanting to help with Shelf. Bug reports, testing with real books and records, and code are all welcome.
+Thanks for wanting to help with Shelf. Bug reports, testing with real books, records and films, and code are all welcome.
 
 (The `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` at the root of the repo are Light's, for their SDK. This one is for Shelf.)
 
@@ -24,7 +24,7 @@ Thanks for wanting to help with Shelf. Bug reports, testing with real books and 
 
 - Only change `tool/` and our own docs. The rest is Light's SDK.
 - Use `editText()` for text entry, so Shelf gets Light's system keyboard. See [DEVELOPING.md](../DEVELOPING.md#lights-rules).
-- The shelf stays on the phone. Only barcodes and search words go to Open Library or MusicBrainz. No analytics.
+- The shelf stays on the phone. Only barcodes and search words go to the catalogs (Open Library, MusicBrainz, Wikidata, UPCitemdb). No analytics.
 - Keep the CSVs readable by spreadsheet apps, and imports additive: they never delete anything.
 
 ## AI tools

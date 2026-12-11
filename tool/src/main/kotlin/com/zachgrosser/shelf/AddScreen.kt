@@ -22,7 +22,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-val MediaType.searchPrompt: String get() = if (hasRead) "Title or author" else "Album or artist"
+val MediaType.searchPrompt: String
+    get() = when {
+        hasRead -> "Title or author"
+        isMusic -> "Album or artist"
+        else -> "Title"
+    }
 
 private val MediaType.barcodeHint: String
     get() = when (this) {

@@ -7,7 +7,7 @@ Light builds tools from a public GitHub repo and reviews them before they go in 
 - [ ] Everything is merged into `main` and the Tool check is green
 - [ ] Light's latest SDK is merged in ([DEVELOPING.md](DEVELOPING.md#updating-lights-sdk))
 - [ ] It builds against the SDK version Light's server uses ([DEVELOPING.md](DEVELOPING.md#lights-rules))
-- [ ] Tried the release APK on a phone: scanning a few real books, CDs, cassettes and records, a book's ISBN in a music library and the other way round, search with a typo, typing a code, one the catalog doesn't know, adding by hand, read and wishlist, notes, author, artist and genre lists, remove, offline
+- [ ] Tried the release APK on a phone: scanning a few real books, CDs, cassettes, records, DVDs, Blu-rays and VHS tapes, a book's ISBN in a music library and the other way round, search with a typo, typing a code, one the catalog doesn't know, adding by hand, read and wishlist, notes, author, artist, director and genre lists, remove, offline
 - [ ] Tool Manager: each library's CSV downloads, and an uploaded CSV (ours, Goodreads, Discogs) imports into the right library
 - [ ] Checked both screen sizes
 - [ ] Raised `versionCode` in `tool/lighttool.toml` and updated `versionName`
@@ -28,4 +28,4 @@ Light builds tools from a public GitHub repo and reviews them before they go in 
 
 ## Listing text
 
-> Shelf: a catalog of the books, CDs, cassettes and vinyl you own, and the ones you want. Scan a barcode or search by title or artist, and Shelf fills in the details and genre from Open Library and MusicBrainz. Mark books read, keep a wishlist, and note who borrowed what. Download or import each library as a CSV through the Tool Manager. Your shelf stays on your phone. No ads or tracking.
+> Shelf: a catalog of the books, CDs, cassettes, vinyl, DVDs, Blu-rays and VHS you own, and the ones you want. Scan a barcode or search by title or artist, and Shelf fills in the details and genre from Open Library, MusicBrainz and Wikidata. Mark books read, keep a wishlist, and note who borrowed what. Download or import each library as a CSV through the Tool Manager. Your shelf stays on your phone. No ads or tracking.

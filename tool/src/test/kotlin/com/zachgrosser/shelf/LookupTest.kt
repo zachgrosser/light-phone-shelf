@@ -239,3 +239,70 @@ class MusicBrainzParsingTest {
         assertNull(MusicBrainzApi.searchQuery("  ", MediaType.Cassette))
     }
 }
+
+class WikidataTest {
+
+    @Test
+    fun `cleans shop titles and tries without the studio`() {
+        assertEquals("Warner Brothers The Matrix", WikidataApi.cleanProductTitle("Warner Brothers The Matrix (DVD)"))
+        assertEquals("The Matrix", WikidataApi.cleanProductTitle("The Matrix - Limited Edition Collector's Set"))
+        assertEquals("Spirited Away", WikidataApi.cleanProductTitle("Spirited Away [Blu-ray + DVD]"))
+        assertEquals(
+            listOf("Warner Brothers The Matrix", "Brothers The Matrix", "The Matrix", "Matrix"),
+            WikidataApi.titleAttempts("Warner Brothers The Matrix"),
+        )
+        assertEquals(listOf("Jaws"), WikidataApi.titleAttempts("Jaws"))
+    }
+
+    @Test
+    fun `fuzzy search marks words from four letters`() {
+        val query = WikidataApi.searchQuery("The Matrx", fuzzy = true)!!
+        assertTrue(query.startsWith("the matrx~ haswbstatement:P57"))
+        assertTrue("-haswbstatement:P31=Q7889" in query)
+        assertTrue(WikidataApi.searchQuery("The Matrx", fuzzy = false)!!.startsWith("the matrx haswbstatement"))
+    }
+
+    @Test
+    fun `reads search results in search order`() {
+        val search = """{"query": {"search": [{"title": "Q83495"}, {"title": "Q189600"}]}}"""
+        assertEquals(listOf("Q83495", "Q189600"), WikidataApi.parseSearchIds(search))
+        val entities = """{"entities": {
+            "Q189600": {"labels": {"en": {"value": "The Matrix Reloaded"}}, "descriptions": {"en": {"value": "2003 film by The Wachowskis"}}},
+            "Q83495": {"labels": {"mul": {"value": "The Matrix"}}, "descriptions": {"en": {"value": "1999 American science fiction action film"}}}}}"""
+        val results = WikidataApi.parseSummaries(entities, listOf("Q83495", "Q189600"))
+        assertEquals(Candidate("The Matrix", about = "1999 American science fiction action film", ref = "Q83495"), results[0])
+        assertEquals("The Matrix Reloaded", results[1].title)
+    }
+
+    // Trimmed from wbgetentities for Q83495 and the items it points to.
+    private val matrix = """{"entities": {"Q83495": {"labels": {"mul": {"value": "The Matrix"}}, "claims": {
+        "P57": [{"mainsnak": {"datavalue": {"value": {"id": "Q9545711"}}}}, {"mainsnak": {"datavalue": {"value": {"id": "Q9544977"}}}}],
+        "P136": [{"mainsnak": {"datavalue": {"value": {"id": "Q2484376"}}}}, {"mainsnak": {"datavalue": {"value": {"id": "Q24925"}}}}, {"mainsnak": {"datavalue": {"value": {"id": "Q188473"}}}}],
+        "P272": [{"mainsnak": {"datavalue": {"value": {"id": "Q1400745"}}}}],
+        "P577": [{"mainsnak": {"datavalue": {"value": {"time": "+1999-06-11T00:00:00Z"}}}}, {"mainsnak": {"datavalue": {"value": {"time": "+1999-03-31T00:00:00Z"}}}}],
+        "P2047": [{"mainsnak": {"datavalue": {"value": {"amount": "+136", "unit": "http://www.wikidata.org/entity/Q7727"}}}}]}}}}"""
+    private val labels = """{"entities": {
+        "Q9545711": {"labels": {"en": {"value": "Lana Wachowski"}}}, "Q9544977": {"labels": {"en": {"value": "Lilly Wachowski"}}},
+        "Q2484376": {"labels": {"en": {"value": "thriller film"}}}, "Q24925": {"labels": {"en": {"value": "science fiction film"}}},
+        "Q188473": {"labels": {"en": {"value": "action film"}}}, "Q1400745": {"labels": {"en": {"value": "Village Roadshow Pictures"}}}}}"""
+
+    @Test
+    fun `reads a film's details`() {
+        assertEquals(listOf("Q9545711", "Q9544977", "Q2484376", "Q24925", "Q188473", "Q1400745"), WikidataApi.referencedIds(matrix, "Q83495"))
+        assertEquals(
+            Candidate(
+                "The Matrix", creator = "Lana Wachowski, Lilly Wachowski", genre = "Science fiction, Thriller",
+                year = "1999", publisher = "Village Roadshow Pictures", length = "136", ref = "Q83495",
+            ),
+            WikidataApi.parseDetails(matrix, labels, "Q83495"),
+        )
+    }
+
+    @Test
+    fun `film genres keep the broadest two`() {
+        assertEquals("Fantasy, Comedy", FilmGenres.from(listOf("fantasy film", "comedy film", "adventure film", "buddy film")))
+        assertEquals("Sitcom, Mockumentary", FilmGenres.from(listOf("sitcom", "mockumentary")))
+        assertEquals("Cyberpunk", FilmGenres.from(listOf("cyberpunk", "film noir")))
+        assertEquals("", FilmGenres.from(emptyList()))
+    }
+}

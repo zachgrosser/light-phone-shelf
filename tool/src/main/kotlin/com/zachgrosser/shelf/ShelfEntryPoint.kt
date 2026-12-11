@@ -34,7 +34,7 @@ object ShelfEntryPoint : LightEntryPoint {
                     path = LibraryFiles.IMPORT_DIR,
                     headerText = "Upload a CSV with a Title column. Shelf adds what's in it next time it opens, " +
                         "updating what it already has, then deletes the file. Rows go to Books unless a " +
-                        "Type or Format column, or the file's name, says CD, Cassette or Vinyl.",
+                        "Type or Format column, or the file's name, says CD, Cassette, Vinyl, DVD, Blu-ray or VHS.",
                 ),
             ),
         ),
