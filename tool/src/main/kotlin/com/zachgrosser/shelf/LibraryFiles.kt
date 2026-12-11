@@ -5,12 +5,17 @@ import com.thelightphone.sdk.LightFileShare
 // The folders Shelf shows in Light's Tool Manager.
 class LibraryFiles(private val share: LightFileShare) {
 
-    fun export(books: List<Book>) {
-        share.writeBytes(CSV_PATH, Csv.encode(books).toByteArray())
-    }
-
-    fun exportIfMissing(books: List<Book>) {
-        if (!share.exists(CSV_PATH)) export(books)
+    // A CSV per library that has something in it. books.csv is always there, so the folder
+    // shows what the files look like.
+    fun export(items: List<Item>) {
+        MediaType.entries.forEach { type ->
+            val path = "$LIBRARY_DIR/${type.fileName}"
+            if (type == MediaType.Book || items.any { it.type == type }) {
+                share.writeBytes(path, Csv.encode(items, type).toByteArray())
+            } else if (share.exists(path)) {
+                share.delete(path)
+            }
+        }
     }
 
     // Merges every uploaded CSV, deleting each one once it's in. Returns a line per file.
@@ -22,7 +27,7 @@ class LibraryFiles(private val share: LightFileShare) {
             val path = "$IMPORT_DIR/${upload.name}"
             val text = share.read(path) { it.readText() } ?: return@map "Couldn't open ${upload.name}."
             try {
-                val result = store.importCsv(text)
+                val result = store.importCsv(text, typeFromName(upload.name))
                 share.delete(path)
                 importSummary(upload.name, result)
             } catch (e: Csv.NoTitleColumnException) {
@@ -39,8 +44,10 @@ class LibraryFiles(private val share: LightFileShare) {
     companion object {
         const val LIBRARY_DIR = "library"
         const val IMPORT_DIR = "import"
-        const val CSV_PATH = "$LIBRARY_DIR/shelf.csv"
         private const val NOT_IMPORTED = "(not imported)"
+
+        // "cds.csv", "My records.csv": rows without a Type column go to that library.
+        fun typeFromName(name: String): MediaType = MediaType.parse(name.substringBeforeLast('.')) ?: MediaType.Book
     }
 }
 

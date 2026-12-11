@@ -1,48 +1,65 @@
 # Shelf
 
-A home library catalog for the Light Phone III (and later the Light Flip).
+A home library catalog for the Light Phone III (and later the Light Flip): books, CDs, cassettes and vinyl.
 
 ## Using it
 
-- **Add a book** with +: scan the ISBN barcode on the back, search by title or author, type the ISBN, or enter it yourself. Search copes with typos ("projet hail marry" finds Project Hail Mary). You see the details, genre included, before choosing **Add to shelf** or **Add to wishlist**.
-- **Browse** with the title at the top (or the list icon): Shelf, Unread, Read or Wishlist.
-- **Search your shelf** with the magnifying glass. It looks at titles, authors, genres, ISBNs and notes, and also copes with typos.
-- **A book's screen** has Read and On wishlist switches, notes, and every detail, each editable by tapping it. Under **More like this**, the author and each genre open a list of every book that shares it, with each one's status. Tap a status there to change it without opening the book.
-- **Tool Manager** (Settings → Export and import): the Library folder holds `shelf.csv`, and CSVs uploaded to the Import folder are merged in next time Shelf opens.
+- **Libraries.** Shelf opens on Books, CDs, Cassettes and Vinyl, with how many of each you have. They all work the same way, except that only books are read or unread. Music is in your library or on your wishlist.
+- **Add** with +: scan the barcode, search (title or author for books, album or artist for music), type the barcode or ISBN, or enter it yourself. Search copes with typos ("rumors fleetwod mac" finds Rumours). You see the details, genre included, before choosing **Add to shelf** or **Add to wishlist**.
+- **Browse** with the title at the top (or the list icon): everything you own, the wishlist, and for books Unread and Read.
+- **Search a library** with the magnifying glass. It looks at titles, authors or artists, genres, barcodes and notes, and also copes with typos.
+- **An item's screen** has the wishlist switch (and Read, for books), notes, and every detail, each editable by tapping it. Under **More like this**, the author or artist and each genre open a list of everything in that library that shares it, with each one's status. Tap a status there to change it without opening the item.
+- **Tool Manager** (Settings → Export and import): the Library folder has a CSV per library, and CSVs uploaded to the Import folder are merged in next time Shelf opens.
 
 ## Where things are
 
 | File | What it does |
 |---|---|
-| `Models.kt` | `Book`, the views (Shelf, Unread, Read, Wishlist), statuses, and splitting authors and genres into tags |
-| `Isbn.kt` | Checks ISBN-10 and ISBN-13, turns ISBN-10 into 13, and tells book barcodes (978, 979) from other EAN-13s |
+| `Models.kt` | `MediaType` and its wording, `Item`, the views, statuses, and splitting creators and genres into tags |
+| `Codes.kt` | Checks ISBN-10 and ISBN-13 (turning 10 into 13), and UPC/EAN barcodes for music |
 | `Genres.kt` | Picks one or two genres out of Open Library's subjects, which mix genres with characters, places and library notes |
-| `Fuzzy.kt` | Typo-tolerant matching, for searching the shelf and ranking Open Library results |
-| `OpenLibraryApi.kt` | The two Open Library requests, and parsing their answers |
-| `Csv.kt` | Writing `shelf.csv`, and reading and merging uploaded CSVs |
-| `ShelfStore.kt` | The shelf, saved as one JSON file in the tool's private storage |
+| `Fuzzy.kt` | Typo-tolerant matching, for searching a library and ranking catalog results |
+| `Catalog.kt` | What a catalog does, the HTTP client and error messages they share |
+| `OpenLibraryApi.kt`, `MusicBrainzApi.kt` | The two catalogs, and parsing their answers |
+| `Csv.kt` | Writing each library's CSV, and reading and merging uploaded ones |
+| `ShelfStore.kt` | Everything, saved as one JSON file in the tool's private storage |
 | `LibraryFiles.kt`, `ShelfEntryPoint.kt` | The Tool Manager folders |
-| `*Screen.kt` | The screens. `ShelfPreviews.kt` shows each one at both screen sizes |
+| `*Screen.kt` | The screens, starting at `HomeScreen.kt`. `ShelfPreviews.kt` shows them at both screen sizes |
+
+Music reuses the book fields: the artist is the creator, the label the publisher, tracks the length and the barcode the code. `MediaType` says what to call each one.
 
 ## Requests
 
-Shelf only talks to Open Library (openlibrary.org, no key), with a User-Agent of `LightPhoneShelf/<version> (github.com/zachgrosser/light-phone-shelf)` as they ask.
+Shelf talks only to Open Library and MusicBrainz, neither of which needs a key. The User-Agent is `LightPhoneShelf/<version> ( https://github.com/zachgrosser/light-phone-shelf )`, as both ask.
+
+**Open Library (books)**
 
 - `GET /api/books?bibkeys=ISBN:<isbn>&jscmd=data&format=json` for a scanned or typed ISBN. If that edition has no subjects, `GET /search.json?q=isbn:<isbn>&fields=subject` gets the work's.
 - `GET /search.json?q=<words>` and, at the same time, `GET /search.json?q=title:(<word>~ OR …)` for search. Open Library only matches typos with `~` on titles, so Shelf sends both, merges them and ranks the results itself.
+- On 429, Shelf says Open Library is busy and doesn't retry.
 
-On 429, Shelf says Open Library is busy and doesn't retry. Google Books was tried and left out: without an API key every app shares one daily quota, which was used up when tested, and an open-source tool can't ship a key.
+**MusicBrainz (CDs, cassettes, vinyl)**
 
-## shelf.csv
+- `GET /ws/2/release?query=barcode:(<code> OR <code with or without a leading 0>)` for a barcode, preferring the pressing in the library's format.
+- `GET /ws/2/release?query=(release:<word> OR artist:<word> OR release:<word>~ OR artist:<word>~) AND … AND format:*CD` for search. Every word has to match the album or artist, with typos allowed from four letters. Results are pressings, so Shelf shows each album once.
+- `GET /ws/2/release-group/<id>?inc=genres` once you pick one, for its two most voted genres.
+- At most one request a second. MusicBrainz often answers 503 when it's busy, so Shelf tries up to three times, waiting 1, 3 and 5 seconds, then says it's busy.
+
+MusicBrainz's core data is CC0. Genres come from its community tags, which are CC BY-NC-SA 3.0, so About credits them. Google Books was tried and left out: without an API key every app shares one daily quota, which was used up when tested, and an open-source tool can't ship a key.
+
+## The CSVs
 
 ```
-id,title,subtitle,author,genre,year,publisher,pages,isbn,read,wishlist,notes,added
+books.csv     id,type,title,subtitle,author,genre,year,publisher,pages,isbn,read,wishlist,notes,added
+cds.csv       id,type,title,artist,genre,year,label,tracks,barcode,wishlist,notes,added
+cassettes.csv (same as cds.csv)
+vinyl.csv     (same as cds.csv)
 ```
 
-`read` and `wishlist` are `yes` or `no`, and `added` is a date (`2026-12-11`). It's rewritten after every change.
+`read` and `wishlist` are `yes` or `no`, and `added` is a date (`2026-12-11`). A music file only appears once that library has something in it, and every file is rewritten after each change.
 
-An import needs a **Title** column; the rest are optional, and common names from other apps work too (ISBN13, Exclusive Shelf, Private Notes, Date Added and so on; see `Csv.kt`). Each row updates the book with the same `id`, then the same ISBN, then the same title and author; otherwise it's a new book. Only columns that are in the file change, and an import never removes books. A file without a Title column is renamed `… (not imported).csv` and left in Import.
+An import needs a **Title** column; the rest are optional, and common names from other apps work too (Goodreads' ISBN13, Exclusive Shelf and Private Notes; Discogs' Artist, Label, Format, Released and Collection Notes; see `Csv.kt`). Each row goes to the library its Type or Format column names (CD, Cassette or Tape, Vinyl or LP), or else the one the file name suggests (`cds.csv`, `My records.csv`), or else Books. It then updates the item in that library with the same `id`, the same code, or the same title and creator; otherwise it's new. Only columns that are in the file change, and an import never removes anything. A file without a Title column is renamed `… (not imported).csv` and left in Import.
 
 ## Data
 
-The shelf is `files/shelf.json` in the tool's private storage. If it can't be read, it's renamed `shelf-unreadable-<time>.json` rather than overwritten. The Tool Manager folders are `files/shared/library` (read only, and backed up if the user turns Shelf on in Settings → Backups → Sources) and `files/shared/import`.
+Everything is in `files/shelf.json` in the tool's private storage, each item with its `type`. If the file can't be read, it's renamed `shelf-unreadable-<time>.json` rather than overwritten. The Tool Manager folders are `files/shared/library` (read only, and backed up if the user turns Shelf on in Settings → Backups → Sources) and `files/shared/import`.

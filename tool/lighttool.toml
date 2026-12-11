@@ -3,9 +3,9 @@ id = "com.zachgrosser.shelf"
 label = "Shelf"
 versionCode = 1
 versionName = "0.1.0"
-# INTERNET: look books up on Open Library. CAMERA: scan the ISBN barcode on a book.
+# INTERNET: look things up on Open Library and MusicBrainz. CAMERA: scan barcodes.
 permissions = ["android.permission.INTERNET", "android.permission.CAMERA"]
-# tool-manager-provider: shelf.csv to download, and an Import folder, in Light's Tool Manager.
+# tool-manager-provider: a CSV per library to download, and an Import folder, in Light's Tool Manager.
 capabilities = ["tool-manager-provider"]
 # LightOS on a real Light Phone III. For the LightOS emulator, use the line below instead
 # and build with -DlightSdk.allowAltServerPackage=true

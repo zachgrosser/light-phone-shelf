@@ -2,12 +2,10 @@ package com.zachgrosser.shelf
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewModelScope
-import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
@@ -23,47 +21,38 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class LibraryState(
+    val type: MediaType,
     val loaded: Boolean = false,
     val view: ShelfView = ShelfView.All,
-    val books: List<Book> = emptyList(),
-    val messages: List<String> = emptyList(),
+    val items: List<Item> = emptyList(),
 ) {
-    val shown: List<Book> get() = booksIn(view, books)
+    val shown: List<Item> get() = itemsIn(view, items)
 }
 
-class LibraryViewModel(private val store: ShelfStore, private val files: LibraryFiles) : LightViewModel<Unit>() {
+class LibraryViewModel(private val store: ShelfStore, type: MediaType) : LightViewModel<Unit>() {
 
-    private val _state = MutableStateFlow(LibraryState())
+    private val _state = MutableStateFlow(LibraryState(type))
     val state: StateFlow<LibraryState> = _state
 
     init {
-        viewModelScope.launch { ShelfStore.changed.collect { reload() } }
-        viewModelScope.launch { ShelfEntryPoint.uploads.collect { importUploads() } }
+        viewModelScope.launch {
+            ShelfStore.changed.collect {
+                val items = store.items().filter { it.type == type }
+                _state.update { it.copy(loaded = true, items = items) }
+            }
+        }
     }
 
-    private suspend fun reload() {
-        val books = store.books()
-        _state.update { it.copy(loaded = true, books = books) }
-        files.exportIfMissing(books)
-    }
-
-    private suspend fun importUploads() {
-        val messages = files.importUploads(store)
-        if (messages.isNotEmpty()) _state.update { it.copy(messages = messages) }
-    }
-
-    fun show(view: ShelfView) = _state.update { it.copy(view = view, messages = emptyList()) }
-
-    fun clearMessages() = _state.update { it.copy(messages = emptyList()) }
+    fun show(view: ShelfView) = _state.update { it.copy(view = view) }
 }
 
-@InitialScreen
-class LibraryScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, LibraryViewModel>(sealedActivity) {
+class LibraryScreen(sealedActivity: SealedLightActivity, private val type: MediaType) :
+    LightScreen<Unit, LibraryViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<LibraryViewModel>
         get() = LibraryViewModel::class.java
 
-    override fun createViewModel() = LibraryViewModel(lightContext.shelfStore(), LibraryFiles(lightContext.fileShare))
+    override fun createViewModel() = LibraryViewModel(lightContext.shelfStore(), type)
 
     @Composable
     override fun Content() {
@@ -71,24 +60,23 @@ class LibraryScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, Lib
         ShelfTheme {
             LibraryContent(
                 state = state,
-                onBook = { openBook(it) },
-                onPickView = { navigateTo({ ViewPickerScreen(it, state.view) }, viewModel::show) },
+                onItem = { openItem(it) },
+                onPickView = { navigateTo({ ViewPickerScreen(it, type, state.view) }, viewModel::show) },
                 onSearch = ::search,
                 onAdd = {
-                    viewModel.clearMessages()
-                    navigateTo({ AddScreen(it, wishlist = state.view == ShelfView.Wishlist) }) { id -> openBook(id) }
+                    navigateTo({ AddScreen(it, type, wishlist = state.view == ShelfView.Wishlist) }) { id -> openItem(id) }
                 },
-                onSettings = { navigateTo({ SettingsScreen(it) }) },
+                onBack = { goBack() },
             )
         }
     }
 
-    private fun openBook(id: String) = navigateTo({ BookScreen(it, id) })
+    private fun openItem(id: String) = navigateTo({ ItemScreen(it, id) })
 
     private fun search() {
-        editText(title = "Search your shelf", text = "", singleLine = true, submitLabel = "SEARCH") { result ->
+        editText(title = "Search your ${type.nouns}", text = "", singleLine = true, submitLabel = "SEARCH") { result ->
             if (result is LightTextEditResult.Submitted && result.text.isNotBlank()) {
-                viewModel.afterEdit { navigateTo({ ShelfSearchScreen(it, result.text.trim()) }) }
+                viewModel.afterEdit { navigateTo({ ShelfSearchScreen(it, type, result.text.trim()) }) }
             }
         }
     }
@@ -97,84 +85,80 @@ class LibraryScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, Lib
 @Composable
 internal fun LibraryContent(
     state: LibraryState,
-    onBook: (String) -> Unit,
+    onItem: (String) -> Unit,
     onPickView: () -> Unit,
     onSearch: () -> Unit,
     onAdd: () -> Unit,
-    onSettings: () -> Unit,
+    onBack: () -> Unit,
 ) {
     val unit = 1f.gridUnitsAsDp()
+    val type = state.type
     ShelfPage(
-        title = state.view.title,
-        onBack = null,
+        title = state.view.title(type),
+        onBack = onBack,
         onTitleClick = onPickView,
         bottomBar = {
             LightBottomBar(
                 items = listOf(
-                    LightBarButton.LightIcon(icon = LightIcons.SETTINGS, onClick = onSettings, contentDescription = "Settings"),
-                    LightBarButton.LightIcon(icon = LightIcons.LIST, onClick = onPickView, contentDescription = "Shelf, unread, read or wishlist"),
-                    LightBarButton.LightIcon(icon = LightIcons.SEARCH, onClick = onSearch, contentDescription = "Search your shelf"),
-                    LightBarButton.LightIcon(icon = LightIcons.ADD, onClick = onAdd, contentDescription = "Add a book"),
+                    LightBarButton.LightIcon(icon = LightIcons.LIST, onClick = onPickView, contentDescription = "Choose what to show"),
+                    LightBarButton.LightIcon(icon = LightIcons.SEARCH, onClick = onSearch, contentDescription = "Search your ${type.nouns}"),
+                    LightBarButton.LightIcon(icon = LightIcons.ADD, onClick = onAdd, contentDescription = "Add a ${type.noun}"),
                 ),
                 modifier = Modifier.padding(bottom = unit),
             )
         },
     ) {
-        state.messages.forEach { StatusLine(it) }
         val shown = state.shown
         when {
             !state.loaded -> Unit
-            shown.isEmpty() -> Note(state.view.empty)
+            shown.isEmpty() -> Note(state.view.empty(type))
             else -> {
-                StatusLine(countLabel(shown.size))
-                shown.forEach { book ->
-                    ListRow(title = book.title, detail = describe(book).takeIf { state.view != ShelfView.Wishlist } ?: book.author, onClick = { onBook(book.id) })
+                StatusLine(type.count(shown.size))
+                shown.forEach { item ->
+                    ListRow(
+                        title = item.title,
+                        detail = if (state.view == ShelfView.Wishlist) item.creator else describe(item),
+                        onClick = { onItem(item.id) },
+                    )
                 }
             }
         }
     }
 }
 
-fun countLabel(count: Int) = if (count == 1) "1 book" else "$count books"
-
 // Plain choice list: tap one and go back.
-class ViewPickerScreen(sealedActivity: SealedLightActivity, private val current: ShelfView) :
+class ViewPickerScreen(sealedActivity: SealedLightActivity, private val type: MediaType, private val current: ShelfView) :
     SimpleLightScreen<ShelfView>(sealedActivity) {
 
     @Composable
     override fun Content() {
         ShelfTheme {
-            ViewPickerContent(current, onPick = { goBack(it) }, onBack = { goBack() })
+            ViewPickerContent(type, current, onPick = { goBack(it) }, onBack = { goBack() })
         }
     }
 }
 
 @Composable
-internal fun ViewPickerContent(current: ShelfView, onPick: (ShelfView) -> Unit, onBack: () -> Unit) {
+internal fun ViewPickerContent(type: MediaType, current: ShelfView, onPick: (ShelfView) -> Unit, onBack: () -> Unit) {
     ShelfPage(title = "Show", onBack = onBack) {
-        ShelfView.entries.forEach { view ->
+        ShelfView.of(type).forEach { view ->
             ListRow(
-                title = view.title,
-                detail = when (view) {
-                    ShelfView.All -> "Every book you own"
-                    ShelfView.Unread -> "Books you own and haven't read"
-                    ShelfView.Read -> "Books you own and have read"
-                    ShelfView.Wishlist -> "Books you'd like to get"
-                } + if (view == current) " · showing" else "",
+                title = view.title(type),
+                detail = view.detail(type) + if (view == current) " · showing" else "",
                 onClick = { onPick(view) },
             )
         }
     }
 }
 
-// Results from the shelf, not Open Library.
-class ShelfSearchScreen(sealedActivity: SealedLightActivity, private val initialQuery: String) :
+// Results from one library, not the catalog.
+class ShelfSearchScreen(sealedActivity: SealedLightActivity, private val type: MediaType, private val initialQuery: String) :
     LightScreen<Unit, ShelfSearchViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<ShelfSearchViewModel>
         get() = ShelfSearchViewModel::class.java
 
-    override fun createViewModel() = ShelfSearchViewModel(lightContext.shelfStore(), initialQuery)
+    override fun createViewModel() = ShelfSearchViewModel(lightContext.shelfStore(), type, initialQuery)
 
     @Composable
     override fun Content() {
@@ -182,9 +166,9 @@ class ShelfSearchScreen(sealedActivity: SealedLightActivity, private val initial
         ShelfTheme {
             ShelfSearchContent(
                 state = state,
-                onBook = { id -> navigateTo({ BookScreen(it, id) }) },
+                onItem = { id -> navigateTo({ ItemScreen(it, id) }) },
                 onEditQuery = {
-                    editText(title = "Search your shelf", text = state.query, singleLine = true, submitLabel = "SEARCH") { result ->
+                    editText(title = "Search your ${type.nouns}", text = state.query, singleLine = true, submitLabel = "SEARCH") { result ->
                         if (result is LightTextEditResult.Submitted && result.text.isNotBlank()) viewModel.search(result.text.trim())
                     }
                 },
@@ -194,11 +178,11 @@ class ShelfSearchScreen(sealedActivity: SealedLightActivity, private val initial
     }
 }
 
-data class ShelfSearchState(val query: String, val results: List<Book>? = null)
+data class ShelfSearchState(val type: MediaType, val query: String, val results: List<Item>? = null)
 
-class ShelfSearchViewModel(private val store: ShelfStore, query: String) : LightViewModel<Unit>() {
+class ShelfSearchViewModel(private val store: ShelfStore, private val type: MediaType, query: String) : LightViewModel<Unit>() {
 
-    private val _state = MutableStateFlow(ShelfSearchState(query))
+    private val _state = MutableStateFlow(ShelfSearchState(type, query))
     val state: StateFlow<ShelfSearchState> = _state
 
     init {
@@ -207,7 +191,8 @@ class ShelfSearchViewModel(private val store: ShelfStore, query: String) : Light
 
     fun search(query: String) {
         viewModelScope.launch {
-            _state.value = ShelfSearchState(query, Fuzzy.searchShelf(query, store.books()))
+            val items = store.items().filter { it.type == type }
+            _state.value = ShelfSearchState(type, query, Fuzzy.searchShelf(query, items))
         }
     }
 }
@@ -215,7 +200,7 @@ class ShelfSearchViewModel(private val store: ShelfStore, query: String) : Light
 @Composable
 internal fun ShelfSearchContent(
     state: ShelfSearchState,
-    onBook: (String) -> Unit,
+    onItem: (String) -> Unit,
     onEditQuery: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -226,11 +211,12 @@ internal fun ShelfSearchContent(
         rightButton = LightBarButton.LightIcon(icon = LightIcons.SEARCH, onClick = onEditQuery, contentDescription = "Change search"),
     ) {
         val results = state.results ?: return@ShelfPage
+        val type = state.type
         if (results.isEmpty()) {
-            Note("Nothing on your shelf or wishlist matches. Search looks at titles, authors, genres and notes.")
+            Note("None of your ${type.nouns} match, wishlist included. Search looks at titles, ${type.creator.lowercase()}s, genres and notes.")
         } else {
-            StatusLine(countLabel(results.size))
-            results.forEach { book -> ListRow(title = book.title, detail = describe(book), onClick = { onBook(book.id) }) }
+            StatusLine(type.count(results.size))
+            results.forEach { item -> ListRow(title = item.title, detail = describe(item), onClick = { onItem(item.id) }) }
         }
     }
 }

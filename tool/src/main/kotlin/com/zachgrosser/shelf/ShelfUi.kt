@@ -38,7 +38,7 @@ import com.thelightphone.sdk.ui.lightClickable
 
 const val SOURCE_CODE_URL = "github.com/zachgrosser/light-phone-shelf"
 
-fun SealedLightContext.shelfStore() = ShelfStore(filesDir) { books -> LibraryFiles(fileShare).export(books) }
+fun SealedLightContext.shelfStore() = ShelfStore(filesDir) { items -> LibraryFiles(fileShare).export(items) }
 
 // The SDK's own text editor reports the result before it closes, and closing it would also
 // close a screen opened from the result. Wait until it's gone.

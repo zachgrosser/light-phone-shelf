@@ -15,18 +15,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 sealed interface PreviewSource {
-    data class Lookup(val isbn: String) : PreviewSource
+    data class Lookup(val code: String) : PreviewSource
     data class Picked(val candidate: Candidate) : PreviewSource
 }
 
 sealed interface PreviewState {
     data object Loading : PreviewState
-    data class NotFound(val isbn: String) : PreviewState
+    data class NotFound(val code: String) : PreviewState
     data class Failed(val message: String) : PreviewState
     data class Ready(val candidate: Candidate, val existingId: String? = null) : PreviewState
 }
 
-class PreviewViewModel(private val store: ShelfStore, private val source: PreviewSource) : LightViewModel<String>() {
+class PreviewViewModel(
+    private val store: ShelfStore,
+    private val type: MediaType,
+    private val source: PreviewSource,
+) : LightViewModel<String>() {
+
+    private val catalog = Catalog.of(type)
 
     private val _state = MutableStateFlow<PreviewState>(PreviewState.Loading)
     val state: StateFlow<PreviewState> = _state
@@ -39,36 +45,33 @@ class PreviewViewModel(private val store: ShelfStore, private val source: Previe
         viewModelScope.launch {
             _state.value = PreviewState.Loading
             _state.value = when (source) {
-                is PreviewSource.Picked -> ready(source.candidate)
-                is PreviewSource.Lookup -> OpenLibraryApi().byIsbn(source.isbn).fold(
-                    onSuccess = { found -> found?.let { ready(it) } ?: PreviewState.NotFound(source.isbn) },
-                    onFailure = { PreviewState.Failed(errorMessage(it)) },
+                is PreviewSource.Picked -> ready(catalog.complete(source.candidate))
+                is PreviewSource.Lookup -> catalog.byCode(source.code).fold(
+                    onSuccess = { found -> found?.let { ready(it) } ?: PreviewState.NotFound(source.code) },
+                    onFailure = { PreviewState.Failed(errorMessage(it, catalog.name)) },
                 )
             }
         }
     }
 
     private suspend fun ready(candidate: Candidate): PreviewState.Ready {
-        val existing = store.books().firstOrNull { sameBook(it, candidate.title, candidate.author, candidate.isbn) }
+        val existing = store.items().firstOrNull { sameItem(it, type, candidate.title, candidate.creator, candidate.code) }
         return PreviewState.Ready(candidate, existing?.id)
     }
 
     fun add(owned: Boolean, done: (String) -> Unit) {
         val ready = _state.value as? PreviewState.Ready ?: return
-        viewModelScope.launch { done(store.add(ready.candidate, owned).id) }
+        viewModelScope.launch { done(store.add(ready.candidate, type, owned).id) }
     }
 
-    fun addTitle(title: String, isbn: String, owned: Boolean, done: (String) -> Unit) {
-        viewModelScope.launch {
-            val book = store.addTitle(title, isbn)
-            if (!owned) store.edit(book.id) { it.copy(owned = false) }
-            done(book.id)
-        }
+    fun addTitle(title: String, code: String, owned: Boolean, done: (String) -> Unit) {
+        viewModelScope.launch { done(store.add(Candidate(title.trim(), code = code), type, owned).id) }
     }
 }
 
 class PreviewScreen(
     sealedActivity: SealedLightActivity,
+    private val type: MediaType,
     private val source: PreviewSource,
     private val wishlist: Boolean,
 ) : LightScreen<String, PreviewViewModel>(sealedActivity) {
@@ -76,7 +79,7 @@ class PreviewScreen(
     override val viewModelClass: Class<PreviewViewModel>
         get() = PreviewViewModel::class.java
 
-    override fun createViewModel() = PreviewViewModel(lightContext.shelfStore(), source)
+    override fun createViewModel() = PreviewViewModel(lightContext.shelfStore(), type, source)
 
     @Composable
     override fun Content() {
@@ -84,19 +87,21 @@ class PreviewScreen(
         ShelfTheme {
             when (val current = state) {
                 PreviewState.Loading -> MessageScreen(title = "Looking up", message = "Looking it up…", onBack = { goBack() })
-                is PreviewState.Failed -> PreviewMessage(current.message, onRetry = viewModel::load, onBack = { goBack() })
+                is PreviewState.Failed -> PreviewMessage(type, current.message, onRetry = viewModel::load, onBack = { goBack() })
                 is PreviewState.NotFound -> NotFoundContent(
-                    isbn = current.isbn,
+                    type = type,
+                    code = current.code,
                     onManual = {
                         editText(title = "Title", text = "", singleLine = true, submitLabel = "NEXT") { result ->
                             if (result is LightTextEditResult.Submitted && result.text.isNotBlank()) {
-                                viewModel.addTitle(result.text, current.isbn, owned = !wishlist) { goBack(it) }
+                                viewModel.addTitle(result.text, current.code, owned = !wishlist) { goBack(it) }
                             }
                         }
                     },
                     onBack = { goBack() },
                 )
                 is PreviewState.Ready -> PreviewContent(
+                    type = type,
                     state = current,
                     wishlistFirst = wishlist,
                     onAdd = { owned -> viewModel.add(owned) { goBack(it) } },
@@ -110,20 +115,22 @@ class PreviewScreen(
 
 @Composable
 internal fun PreviewContent(
+    type: MediaType,
     state: PreviewState.Ready,
     wishlistFirst: Boolean,
     onAdd: (owned: Boolean) -> Unit,
     onOpenExisting: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val book = state.candidate
-    ShelfPage(title = "Book", onBack = onBack) {
-        BookSummary(book.title, book.subtitle, book.author)
-        Field("Genre", book.genre, "Not known", onClick = null)
-        if (book.year.isNotEmpty()) Field("Published", listOf(book.year, book.publisher).filter { it.isNotEmpty() }.joinToString(", "), "", onClick = null)
-        if (book.pages.isNotEmpty()) Field("Pages", book.pages, "", onClick = null)
-        if (book.isbn.isNotEmpty()) Field("ISBN", book.isbn, "", onClick = null)
-        ListHeading(if (state.existingId != null) "Already on your shelf" else "Add it")
+    val found = state.candidate
+    ShelfPage(title = type.heading, onBack = onBack) {
+        Summary(found.title, found.subtitle, found.creator)
+        Field("Genre", found.genre, "Not known", onClick = null)
+        val released = listOf(found.year, found.publisher).filter { it.isNotEmpty() }.joinToString(", ")
+        if (released.isNotEmpty()) Field(type.released, released, "", onClick = null)
+        if (found.length.isNotEmpty()) Field(type.length, found.length, "", onClick = null)
+        if (found.code.isNotEmpty()) Field(type.code, found.code, "", onClick = null)
+        ListHeading(if (state.existingId != null) "Already in your ${type.nouns}" else "Add it")
         if (state.existingId != null) ActionRow("Open it", onOpenExisting)
         val actions = listOf<Pair<String, () -> Unit>>(
             "Add to shelf" to { onAdd(true) },
@@ -134,22 +141,25 @@ internal fun PreviewContent(
 }
 
 @Composable
-internal fun NotFoundContent(isbn: String, onManual: () -> Unit, onBack: () -> Unit) {
+internal fun NotFoundContent(type: MediaType, code: String, onManual: () -> Unit, onBack: () -> Unit) {
     ShelfPage(title = "Not found", onBack = onBack) {
-        Note("Open Library doesn't have ISBN $isbn. You can add it yourself; Shelf keeps the ISBN.")
+        val label = if (type.hasRead) "ISBN" else "barcode"
+        Note("${Catalog.of(type).name} doesn't have $label $code. You can add it yourself; Shelf keeps the $label.")
         ActionRow("Enter it yourself", onManual)
     }
 }
 
 @Composable
-internal fun PreviewMessage(message: String, onRetry: () -> Unit, onBack: () -> Unit) {
-    ShelfPage(title = "Book", onBack = onBack) {
+internal fun PreviewMessage(type: MediaType, message: String, onRetry: () -> Unit, onBack: () -> Unit) {
+    ShelfPage(title = type.heading, onBack = onBack) {
         Note(message)
         ActionRow("Try again", onRetry)
     }
 }
 
-class ResultsViewModel(query: String) : LightViewModel<String>() {
+class ResultsViewModel(type: MediaType, query: String) : LightViewModel<String>() {
+
+    private val catalog = Catalog.of(type)
 
     private val _state = MutableStateFlow<ResultsState>(ResultsState.Loading(query))
     val state: StateFlow<ResultsState> = _state
@@ -161,9 +171,9 @@ class ResultsViewModel(query: String) : LightViewModel<String>() {
     fun search(query: String) {
         viewModelScope.launch {
             _state.value = ResultsState.Loading(query)
-            _state.value = OpenLibraryApi().search(query).fold(
+            _state.value = catalog.search(query).fold(
                 onSuccess = { ResultsState.Ready(query, it) },
-                onFailure = { ResultsState.Failed(query, errorMessage(it)) },
+                onFailure = { ResultsState.Failed(query, errorMessage(it, catalog.name)) },
             )
         }
     }
@@ -178,6 +188,7 @@ sealed interface ResultsState {
 
 class ResultsScreen(
     sealedActivity: SealedLightActivity,
+    private val type: MediaType,
     private val query: String,
     private val wishlist: Boolean,
 ) : LightScreen<String, ResultsViewModel>(sealedActivity) {
@@ -185,25 +196,26 @@ class ResultsScreen(
     override val viewModelClass: Class<ResultsViewModel>
         get() = ResultsViewModel::class.java
 
-    override fun createViewModel() = ResultsViewModel(query)
+    override fun createViewModel() = ResultsViewModel(type, query)
 
     @Composable
     override fun Content() {
         val state by viewModel.state.collectAsState()
         ShelfTheme {
             ResultsContent(
+                catalog = Catalog.of(type).name,
                 state = state,
                 onPick = { candidate ->
-                    navigateTo({ PreviewScreen(it, PreviewSource.Picked(candidate), wishlist) }) { id -> goBack(id) }
+                    navigateTo({ PreviewScreen(it, type, PreviewSource.Picked(candidate), wishlist) }) { id -> goBack(id) }
                 },
                 onEditQuery = {
-                    editText(title = "Title or author", text = state.query, singleLine = true, submitLabel = "SEARCH") { result ->
+                    editText(title = type.searchPrompt, text = state.query, singleLine = true, submitLabel = "SEARCH") { result ->
                         if (result is LightTextEditResult.Submitted && result.text.isNotBlank()) viewModel.search(result.text.trim())
                     }
                 },
                 onManual = {
-                    // Start from what they typed; they can fix it on the book's screen.
-                    navigateTo({ PreviewScreen(it, PreviewSource.Picked(Candidate(title = state.query)), wishlist) }) { id -> goBack(id) }
+                    // Start from what they typed; they can fix it on its own screen.
+                    navigateTo({ PreviewScreen(it, type, PreviewSource.Picked(Candidate(title = state.query)), wishlist) }) { id -> goBack(id) }
                 },
                 onBack = { goBack() },
             )
@@ -213,6 +225,7 @@ class ResultsScreen(
 
 @Composable
 internal fun ResultsContent(
+    catalog: String,
     state: ResultsState,
     onPick: (Candidate) -> Unit,
     onEditQuery: () -> Unit,
@@ -226,14 +239,14 @@ internal fun ResultsContent(
         rightButton = LightBarButton.LightIcon(icon = LightIcons.SEARCH, onClick = onEditQuery, contentDescription = "Change search"),
     ) {
         when (state) {
-            is ResultsState.Loading -> StatusLine("Searching Open Library…")
+            is ResultsState.Loading -> StatusLine("Searching $catalog…")
             is ResultsState.Failed -> Note(state.message)
             is ResultsState.Ready -> {
                 if (state.results.isEmpty()) Note("No matches. Try fewer words, or just the title.")
                 state.results.forEach { candidate ->
                     ListRow(
                         title = candidate.title,
-                        detail = listOf(candidate.author, candidate.year).filter { it.isNotEmpty() }.joinToString(" · "),
+                        detail = listOf(candidate.creator, candidate.year).filter { it.isNotEmpty() }.joinToString(" · "),
                         onClick = { onPick(candidate) },
                     )
                 }

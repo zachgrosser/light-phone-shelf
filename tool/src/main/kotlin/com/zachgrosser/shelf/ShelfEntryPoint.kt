@@ -23,7 +23,7 @@ object ShelfEntryPoint : LightEntryPoint {
                 FileBrowserSpec(
                     label = "Library",
                     path = LibraryFiles.LIBRARY_DIR,
-                    headerText = "shelf.csv has every book on your shelf and wishlist, and updates whenever you change something.",
+                    headerText = "A CSV for each library, wishlist included. They update whenever you change something.",
                 ),
                 readOnly = true,
                 canBeBackedUp = true,
@@ -32,8 +32,9 @@ object ShelfEntryPoint : LightEntryPoint {
                 FileBrowserSpec(
                     label = "Import",
                     path = LibraryFiles.IMPORT_DIR,
-                    headerText = "Upload a CSV with a Title column. Shelf adds its books next time it opens, " +
-                        "updating ones it already has, then deletes the file. Nothing is removed from your shelf.",
+                    headerText = "Upload a CSV with a Title column. Shelf adds what's in it next time it opens, " +
+                        "updating what it already has, then deletes the file. Rows go to Books unless a " +
+                        "Type or Format column, or the file's name, says CD, Cassette or Vinyl.",
                 ),
             ),
         ),

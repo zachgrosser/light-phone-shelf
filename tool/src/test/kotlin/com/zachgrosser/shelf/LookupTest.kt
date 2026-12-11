@@ -2,7 +2,9 @@ package com.zachgrosser.shelf
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class IsbnTest {
 
@@ -89,9 +91,9 @@ class FuzzyTest {
     }
 
     private val shelf = listOf(
-        Book("1", "The Hobbit", author = "J.R.R. Tolkien", genre = "Fantasy"),
-        Book("2", "Project Hail Mary", author = "Andy Weir", genre = "Science fiction", notes = "Lent to Sam"),
-        Book("3", "Piranesi", author = "Susanna Clarke", genre = "Fantasy", owned = false),
+        Item("1", title = "The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy"),
+        Item("2", title = "Project Hail Mary", creator = "Andy Weir", genre = "Science fiction", notes = "Lent to Sam"),
+        Item("3", title = "Piranesi", creator = "Susanna Clarke", genre = "Fantasy", owned = false),
     )
 
     @Test
@@ -109,16 +111,16 @@ class FuzzyTest {
 
     @Test
     fun `accents and stop words don't get in the way`() {
-        val books = listOf(Book("1", "Les Misérables", author = "Victor Hugo"))
+        val books = listOf(Item("1", title = "Les Misérables", creator = "Victor Hugo"))
         assertEquals(listOf("1"), Fuzzy.searchShelf("the miserables", books).map { it.id })
     }
 
     @Test
     fun `ranks Open Library results by what was typed`() {
         val results = listOf(
-            Candidate("Hail Marry", author = "Martha Keyes"),
-            Candidate("Married Lovers", author = "Flora Kidd"),
-            Candidate("Project Hail Mary", author = "Andy Weir"),
+            Candidate("Hail Marry", creator = "Martha Keyes"),
+            Candidate("Married Lovers", creator = "Flora Kidd"),
+            Candidate("Project Hail Mary", creator = "Andy Weir"),
         )
         assertEquals("Project Hail Mary", Fuzzy.rankCandidates("projet hail marry", results).first().title)
     }
@@ -132,12 +134,12 @@ class OpenLibraryParsingTest {
         assertEquals(
             Candidate(
                 title = "The Hobbit",
-                author = "J.R.R. Tolkien",
+                creator = "J.R.R. Tolkien",
                 genre = "Fantasy",
                 year = "2012",
                 publisher = "Mariner Books",
-                pages = "300",
-                isbn = "9780547928227",
+                length = "300",
+                code = "9780547928227",
             ),
             OpenLibraryApi.parseBook(body, "9780547928227"),
         )
@@ -153,8 +155,8 @@ class OpenLibraryParsingTest {
         val body = """{"numFound": 718, "docs": [{"author_name": ["J.R.R. Tolkien"], "first_publish_year": 1937, "number_of_pages_median": 310, "title": "The Hobbit", "subject": ["Fantasy", "Arkenstone", "hobbits"]}, {"author_name": ["Charles Dixon", "Sean Deming", "J.R.R. Tolkien"], "first_publish_year": 1990, "title": "The Hobbit", "subject": ["Comic books, strips", "Children's fiction", "Fantasy fiction"]}, {"author_name": ["Nobody"]}]}"""
         val results = OpenLibraryApi.parseSearch(body)
         assertEquals(2, results.size)
-        assertEquals(Candidate("The Hobbit", author = "J.R.R. Tolkien", genre = "Fantasy", year = "1937", pages = "310"), results[0])
-        assertEquals("Charles Dixon, Sean Deming and others", results[1].author)
+        assertEquals(Candidate("The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy", year = "1937", length = "310"), results[0])
+        assertEquals("Charles Dixon, Sean Deming and others", results[1].creator)
         assertEquals("Fantasy, Comics", results[1].genre)
     }
 
@@ -162,5 +164,78 @@ class OpenLibraryParsingTest {
     fun `fuzzy query covers each word longer than two letters`() {
         assertEquals("title:(projet~ OR hail~ OR marry~)", OpenLibraryApi.fuzzyTitleQuery("Projet Hail Marry"))
         assertNull(OpenLibraryApi.fuzzyTitleQuery("of"))
+    }
+}
+
+class BarcodeTest {
+
+    @Test
+    fun `accepts UPC-A, EAN-13 and EAN-8 with good check digits`() {
+        assertEquals("724385522925", Barcode.normalize("7 24385 52292 5"))
+        assertEquals("4006381333931", Barcode.normalize("4006381333931"))
+        assertEquals("96385074", Barcode.normalize("96385074"))
+    }
+
+    @Test
+    fun `rejects bad check digits, letters and wrong lengths`() {
+        assertNull(Barcode.normalize("724385522926"))
+        assertNull(Barcode.normalize("72438552292X"))
+        assertNull(Barcode.normalize("12345"))
+    }
+
+    @Test
+    fun `a UPC-A is looked up with and without the leading zero`() {
+        assertEquals(listOf("724385522925", "0724385522925"), Barcode.variants("724385522925"))
+        assertEquals(listOf("0724385522925", "724385522925"), Barcode.variants("0724385522925"))
+        assertEquals(listOf("4006381333931"), Barcode.variants("4006381333931"))
+    }
+
+    @Test
+    fun `knows a book's barcode`() {
+        assertTrue(Barcode.isIsbn("9780547928227"))
+        assertFalse(Barcode.isIsbn("724385522925"))
+    }
+}
+
+class MusicBrainzParsingTest {
+
+    // Trimmed from a real answer to barcode:724385522925.
+    private val releases = """{"count": 2, "releases": [
+        {"id": "6a09", "title": "OK Computer", "date": "1997-07-01", "barcode": "724385522925",
+         "artist-credit": [{"name": "Radiohead", "joinphrase": ""}],
+         "release-group": {"id": "b1392450", "primary-type": "Album"},
+         "label-info": [{"label": {"name": "Capitol Records"}}], "track-count": 12,
+         "media": [{"format": "CD", "track-count": 12}]},
+        {"id": "77aa", "title": "Bookends", "date": "1968",
+         "artist-credit": [{"name": "Simon", "joinphrase": " & "}, {"name": "Garfunkel"}],
+         "release-group": {"id": "c0ff"}, "media": [{"format": "12\" Vinyl"}]}
+    ]}"""
+
+    @Test
+    fun `reads releases with their format`() {
+        val parsed = MusicBrainzApi.parseReleases(releases)
+        assertEquals(
+            Candidate("OK Computer", creator = "Radiohead", year = "1997", publisher = "Capitol Records", length = "12", code = "724385522925", ref = "b1392450") to MediaType.CD,
+            parsed[0],
+        )
+        assertEquals("Simon & Garfunkel", parsed[1].first.creator)
+        assertEquals(MediaType.Vinyl, parsed[1].second)
+    }
+
+    @Test
+    fun `takes the two most voted genres`() {
+        val body = """{"genres": [{"name": "britpop", "count": 1}, {"name": "alternative rock", "count": 28}, {"name": "art rock", "count": 15}]}"""
+        assertEquals("Alternative rock, Art rock", MusicBrainzApi.parseGenres(body))
+        assertEquals("", MusicBrainzApi.parseGenres("""{"genres": []}"""))
+    }
+
+    @Test
+    fun `every word must match the album or artist, with typos from four letters`() {
+        assertEquals(
+            "(release:ok OR artist:ok) AND (release:computr OR artist:computr OR release:computr~ OR artist:computr~) AND format:*CD",
+            MusicBrainzApi.searchQuery("OK Computr", MediaType.CD),
+        )
+        assertTrue(MusicBrainzApi.searchQuery("blue", MediaType.Vinyl)!!.endsWith("format:*Vinyl"))
+        assertNull(MusicBrainzApi.searchQuery("  ", MediaType.Cassette))
     }
 }

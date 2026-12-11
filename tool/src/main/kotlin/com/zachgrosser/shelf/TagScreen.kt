@@ -18,35 +18,40 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-data class TagState(val kind: TagKind, val tag: String, val books: List<Book>? = null)
+data class TagState(val type: MediaType, val kind: TagKind, val tag: String, val items: List<Item>? = null)
 
-class TagViewModel(private val store: ShelfStore, kind: TagKind, tag: String) : LightViewModel<Unit>() {
+class TagViewModel(private val store: ShelfStore, type: MediaType, kind: TagKind, tag: String) : LightViewModel<Unit>() {
 
-    private val _state = MutableStateFlow(TagState(kind, tag))
+    private val _state = MutableStateFlow(TagState(type, kind, tag))
     val state: StateFlow<TagState> = _state
 
     init {
         viewModelScope.launch {
             ShelfStore.changed.collect { _ ->
                 val current = _state.value
-                _state.value = current.copy(books = booksWithTag(current.kind, current.tag, store.books()))
+                _state.value = current.copy(items = itemsWithTag(current.type, current.kind, current.tag, store.items()))
             }
         }
     }
 
-    fun setStatus(id: String, status: BookStatus) {
+    fun setStatus(id: String, status: Status) {
         viewModelScope.launch { store.edit(id, status::applyTo) }
     }
 }
 
-// Every book, owned or wishlist, by one author or in one genre.
-class TagScreen(sealedActivity: SealedLightActivity, private val kind: TagKind, private val tag: String) :
+// Everything in one library, owned or wishlist, by one author or artist, or in one genre.
+class TagScreen(
+    sealedActivity: SealedLightActivity,
+    private val type: MediaType,
+    private val kind: TagKind,
+    private val tag: String,
+) :
     LightScreen<Unit, TagViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<TagViewModel>
         get() = TagViewModel::class.java
 
-    override fun createViewModel() = TagViewModel(lightContext.shelfStore(), kind, tag)
+    override fun createViewModel() = TagViewModel(lightContext.shelfStore(), type, kind, tag)
 
     @Composable
     override fun Content() {
@@ -54,10 +59,10 @@ class TagScreen(sealedActivity: SealedLightActivity, private val kind: TagKind, 
         ShelfTheme {
             TagContent(
                 state = state,
-                onBook = { id -> navigateTo({ BookScreen(it, id) }) },
-                onStatus = { book ->
-                    navigateTo({ StatusPickerScreen(it, book.title, BookStatus.of(book)) }) { status ->
-                        viewModel.setStatus(book.id, status)
+                onItem = { id -> navigateTo({ ItemScreen(it, id) }) },
+                onStatus = { item ->
+                    navigateTo({ StatusPickerScreen(it, item.type, item.title, Status.of(item)) }) { status ->
+                        viewModel.setStatus(item.id, status)
                     }
                 },
                 onBack = { goBack() },
@@ -69,31 +74,33 @@ class TagScreen(sealedActivity: SealedLightActivity, private val kind: TagKind, 
 @Composable
 internal fun TagContent(
     state: TagState,
-    onBook: (String) -> Unit,
-    onStatus: (Book) -> Unit,
+    onItem: (String) -> Unit,
+    onStatus: (Item) -> Unit,
     onBack: () -> Unit,
 ) {
     ShelfPage(title = state.tag, onBack = onBack) {
-        val books = state.books ?: return@ShelfPage
-        if (books.isEmpty()) {
-            Note("No books left with this ${if (state.kind == TagKind.Author) "author" else "genre"}.")
+        val items = state.items ?: return@ShelfPage
+        val type = state.type
+        if (items.isEmpty()) {
+            val kind = if (state.kind == TagKind.Creator) type.creator.lowercase() else "genre"
+            Note("No ${type.nouns} left with this $kind.")
             return@ShelfPage
         }
-        StatusLine("${countLabel(books.count { it.owned })} on your shelf, ${books.count { !it.owned }} on your wishlist")
-        books.forEach { book ->
+        StatusLine("${type.count(items.count { it.owned })} on your shelf, ${items.count { !it.owned }} on your wishlist")
+        items.forEach { item ->
             ListRow(
-                title = book.title,
+                title = item.title,
                 // An author's list doesn't need the author on every row.
-                detail = if (state.kind == TagKind.Author) book.genre else book.author,
-                onClick = { onBook(book.id) },
-                trailing = { StatusButton(BookStatus.of(book)) { onStatus(book) } },
+                detail = if (state.kind == TagKind.Creator) item.genre else item.creator,
+                onClick = { onItem(item.id) },
+                trailing = { StatusButton(Status.of(item)) { onStatus(item) } },
             )
         }
     }
 }
 
 @Composable
-private fun StatusButton(status: BookStatus, onClick: () -> Unit) {
+private fun StatusButton(status: Status, onClick: () -> Unit) {
     LightText(
         text = status.label,
         variant = LightTextVariant.Detail,
@@ -107,28 +114,24 @@ private fun StatusButton(status: BookStatus, onClick: () -> Unit) {
 // Plain choice list: tap one and go back.
 class StatusPickerScreen(
     sealedActivity: SealedLightActivity,
+    private val type: MediaType,
     private val title: String,
-    private val current: BookStatus,
-) : SimpleLightScreen<BookStatus>(sealedActivity) {
+    private val current: Status,
+) : SimpleLightScreen<Status>(sealedActivity) {
 
     @Composable
     override fun Content() {
-        ShelfTheme { StatusPickerContent(title, current, onPick = { goBack(it) }, onBack = { goBack() }) }
+        ShelfTheme { StatusPickerContent(type, title, current, onPick = { goBack(it) }, onBack = { goBack() }) }
     }
 }
 
 @Composable
-internal fun StatusPickerContent(title: String, current: BookStatus, onPick: (BookStatus) -> Unit, onBack: () -> Unit) {
+internal fun StatusPickerContent(type: MediaType, title: String, current: Status, onPick: (Status) -> Unit, onBack: () -> Unit) {
     ShelfPage(title = title, onBack = onBack) {
-        BookStatus.entries.forEach { status ->
+        Status.choices(type).forEach { status ->
             ListRow(
                 title = status.label,
-                detail = when (status) {
-                    BookStatus.Unread -> "On your shelf"
-                    BookStatus.Read -> "On your shelf"
-                    BookStatus.Wishlist -> "Not yours yet"
-                    BookStatus.WishlistRead -> "Read it, don't own it"
-                } + if (status == current) " · now" else "",
+                detail = status.detail(type) + if (status == current) " · now" else "",
                 onClick = { onPick(status) },
             )
         }

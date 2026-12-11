@@ -3,6 +3,7 @@ package com.zachgrosser.shelf
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,13 +18,21 @@ import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.ui.LightBarcodeFormats
 import com.thelightphone.sdk.ui.LightThemeTokens
-import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-// Every way of adding a book ends by going back with the new book's id, all the way to the library.
-class AddViewModel(private val store: ShelfStore) : LightViewModel<String>() {
+val MediaType.searchPrompt: String get() = if (hasRead) "Title or author" else "Album or artist"
+
+private val MediaType.barcodeHint: String
+    get() = when (this) {
+        MediaType.Book -> "The ISBN barcode on the back cover"
+        MediaType.Vinyl -> "The barcode on the back of the sleeve"
+        else -> "The barcode on the back of the case"
+    }
+
+// Every way of adding something ends by going back with the new item's id, all the way to the library.
+class AddViewModel(private val store: ShelfStore, private val type: MediaType) : LightViewModel<String>() {
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
@@ -33,32 +42,29 @@ class AddViewModel(private val store: ShelfStore) : LightViewModel<String>() {
     }
 
     fun addTitle(title: String, owned: Boolean, done: (String) -> Unit) {
-        viewModelScope.launch {
-            val book = store.addTitle(title)
-            if (!owned) store.edit(book.id) { it.copy(owned = false) }
-            done(book.id)
-        }
+        viewModelScope.launch { done(store.add(Candidate(title.trim()), type, owned).id) }
     }
 }
 
-class AddScreen(sealedActivity: SealedLightActivity, private val wishlist: Boolean) :
+class AddScreen(sealedActivity: SealedLightActivity, private val type: MediaType, private val wishlist: Boolean) :
     LightScreen<String, AddViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<AddViewModel>
         get() = AddViewModel::class.java
 
-    override fun createViewModel() = AddViewModel(lightContext.shelfStore())
+    override fun createViewModel() = AddViewModel(lightContext.shelfStore(), type)
 
     @Composable
     override fun Content() {
         val message by viewModel.message.collectAsState()
         ShelfTheme {
             AddContent(
+                type = type,
                 message = message,
                 wishlist = wishlist,
                 onScan = ::scan,
                 onSearch = ::search,
-                onIsbn = ::typeIsbn,
+                onCode = ::typeCode,
                 onManual = ::manual,
                 onBack = { goBack() },
             )
@@ -69,37 +75,49 @@ class AddScreen(sealedActivity: SealedLightActivity, private val wishlist: Boole
 
     private fun scan() {
         viewModel.say(null)
-        navigateTo({ ScanScreen(it) }) { value ->
-            val isbn = Isbn.fromBarcode(value)
-            if (isbn == null) {
-                viewModel.say("That barcode ($value) isn't an ISBN. Look for the one starting 978 or 979, usually on the back cover.")
+        navigateTo({ ScanScreen(it, type) }) { value ->
+            if (type.hasRead) {
+                val isbn = Isbn.fromBarcode(value)
+                if (isbn == null) {
+                    viewModel.say("That barcode ($value) isn't an ISBN. Look for the one starting 978 or 979, usually on the back cover.")
+                } else {
+                    lookUp(isbn)
+                }
             } else {
-                lookUp(isbn)
+                val code = Barcode.normalize(value)
+                when {
+                    code == null -> viewModel.say("Couldn't read that barcode ($value). Try again, or type it.")
+                    Barcode.isIsbn(code) -> viewModel.say("That's a book's ISBN. Add it under Books.")
+                    else -> lookUp(code)
+                }
             }
         }
     }
 
-    private fun lookUp(isbn: String) =
-        navigateTo({ PreviewScreen(it, PreviewSource.Lookup(isbn), wishlist) }, ::finish)
+    private fun lookUp(code: String) =
+        navigateTo({ PreviewScreen(it, type, PreviewSource.Lookup(code), wishlist) }, ::finish)
 
     private fun search() {
         viewModel.say(null)
-        editText(title = "Title or author", text = "", singleLine = true, submitLabel = "SEARCH") { result ->
+        editText(title = type.searchPrompt, text = "", singleLine = true, submitLabel = "SEARCH") { result ->
             if (result is LightTextEditResult.Submitted && result.text.isNotBlank()) {
-                viewModel.afterEdit { navigateTo({ ResultsScreen(it, result.text.trim(), wishlist) }, ::finish) }
+                viewModel.afterEdit { navigateTo({ ResultsScreen(it, type, result.text.trim(), wishlist) }, ::finish) }
             }
         }
     }
 
-    private fun typeIsbn() {
+    private fun typeCode() {
         viewModel.say(null)
-        editText(title = "ISBN", text = "", singleLine = true, autoCapitalize = false, submitLabel = "LOOK UP") { result ->
+        editText(title = type.code, text = "", singleLine = true, autoCapitalize = false, submitLabel = "LOOK UP") { result ->
             if (result !is LightTextEditResult.Submitted || result.text.isBlank()) return@editText
-            val isbn = Isbn.normalize(result.text)
-            if (isbn == null) {
-                viewModel.say("“${result.text.trim()}” isn't a valid ISBN. It's 10 or 13 digits, sometimes ending in X.")
-            } else {
-                viewModel.afterEdit { lookUp(isbn) }
+            val typed = result.text.trim()
+            val code = if (type.hasRead) Isbn.normalize(typed) else Barcode.normalize(typed)
+            when {
+                code == null && type.hasRead ->
+                    viewModel.say("“$typed” isn't a valid ISBN. It's 10 or 13 digits, sometimes ending in X.")
+                code == null ->
+                    viewModel.say("“$typed” isn't a valid barcode. It's the 12 or 13 digits under the bars.")
+                else -> viewModel.afterEdit { lookUp(code) }
             }
         }
     }
@@ -116,32 +134,37 @@ class AddScreen(sealedActivity: SealedLightActivity, private val wishlist: Boole
 
 @Composable
 internal fun AddContent(
+    type: MediaType,
     message: String?,
     wishlist: Boolean,
     onScan: () -> Unit,
     onSearch: () -> Unit,
-    onIsbn: () -> Unit,
+    onCode: () -> Unit,
     onManual: () -> Unit,
     onBack: () -> Unit,
 ) {
-    ShelfPage(title = if (wishlist) "Add to wishlist" else "Add a book", onBack = onBack) {
+    ShelfPage(title = if (wishlist) "Add to wishlist" else "Add a ${type.noun}", onBack = onBack) {
         message?.let { StatusLine(it) }
-        ListRow(title = "Scan barcode", detail = "The ISBN barcode on the back cover", onClick = onScan)
-        ListRow(title = "Search", detail = "Find it by title or author", onClick = onSearch)
-        ListRow(title = "Type the ISBN", detail = "For a barcode that won't scan", onClick = onIsbn)
+        ListRow(title = "Scan barcode", detail = type.barcodeHint, onClick = onScan)
+        ListRow(title = "Search", detail = "Find it by ${type.searchPrompt.lowercase()}", onClick = onSearch)
+        ListRow(title = "Type the ${if (type.hasRead) "ISBN" else "barcode"}", detail = "For a barcode that won't scan", onClick = onCode)
         ListRow(title = "Enter it yourself", detail = "Start with the title, add the rest after", onClick = onManual)
     }
 }
 
-class ScanScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<String>(sealedActivity) {
+class ScanScreen(sealedActivity: SealedLightActivity, private val type: MediaType) : SimpleLightScreen<String>(sealedActivity) {
 
     @Composable
     override fun Content() {
         var scanned by remember { mutableStateOf<String?>(null) }
         ShelfTheme {
             LightQrCodeScanner(
-                title = "Scan ISBN",
-                formats = listOf(LightBarcodeFormats.EAN_13),
+                title = if (type.hasRead) "Scan ISBN" else "Scan barcode",
+                formats = if (type.hasRead) {
+                    listOf(LightBarcodeFormats.EAN_13)
+                } else {
+                    listOf(LightBarcodeFormats.UPC_A, LightBarcodeFormats.EAN_13, LightBarcodeFormats.EAN_8)
+                },
                 onScanned = {},
                 onScannedBarcode = { scanned = it.value },
                 onBack = { goBack() },

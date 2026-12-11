@@ -5,43 +5,54 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-// shelf.csv for the Tool Manager, and reading CSVs uploaded there (Shelf's own, or from a
-// spreadsheet or another app).
+// A CSV per library for the Tool Manager, and reading CSVs uploaded there (Shelf's own, or
+// from a spreadsheet or another app).
 object Csv {
 
-    val HEADER = listOf("id", "title", "subtitle", "author", "genre", "year", "publisher", "pages", "isbn", "read", "wishlist", "notes", "added")
+    fun header(type: MediaType): List<String> = if (type.hasRead) {
+        listOf("id", "type", "title", "subtitle", "author", "genre", "year", "publisher", "pages", "isbn", "read", "wishlist", "notes", "added")
+    } else {
+        listOf("id", "type", "title", "artist", "genre", "year", "label", "tracks", "barcode", "wishlist", "notes", "added")
+    }
 
     private enum class Column(vararg val names: String) {
         Id("id"),
-        Title("title", "book title", "name"),
+        Type("type", "format", "media", "media type"),
+        Title("title", "book title", "album", "name"),
         Subtitle("subtitle"),
-        Author("author", "authors", "author(s)", "writer"),
-        Genre("genre", "genres", "category", "categories"),
-        Year("year", "year published", "original publication year", "published"),
-        Publisher("publisher"),
-        Pages("pages", "number of pages", "page count"),
+        Creator("author", "authors", "author(s)", "writer", "artist", "artists", "band"),
+        Genre("genre", "genres", "category", "categories", "style"),
+        Year("year", "year published", "original publication year", "published", "released", "release year"),
+        Publisher("publisher", "label", "record label"),
+        Length("pages", "number of pages", "page count", "tracks", "track count"),
         Isbn13("isbn13", "isbn-13", "isbn 13"),
-        Isbn("isbn", "isbn10", "isbn-10"),
+        Code("isbn", "isbn10", "isbn-10", "barcode", "upc", "ean"),
         Read("read"),
         Status("status", "exclusive shelf", "shelf"),
         Wishlist("wishlist"),
         Owned("owned"),
-        Notes("notes", "note", "private notes"),
+        Notes("notes", "note", "private notes", "collection notes"),
         Added("added", "date added"),
     }
 
-    fun encode(books: List<Book>, zone: ZoneId = ZoneId.systemDefault()): String = buildString {
-        appendRow(HEADER)
-        booksIn(ShelfView.All, books).plus(booksIn(ShelfView.Wishlist, books)).forEach { book ->
+    fun encode(items: List<Item>, type: MediaType, zone: ZoneId = ZoneId.systemDefault()): String = buildString {
+        appendRow(header(type))
+        val ofType = items.filter { it.type == type }
+        itemsIn(ShelfView.All, ofType).plus(itemsIn(ShelfView.Wishlist, ofType)).forEach { item ->
+            val added = if (item.addedAt > 0) LocalDate.ofInstant(Instant.ofEpochMilli(item.addedAt), zone).toString() else ""
+            val wishlist = if (item.owned) "no" else "yes"
             appendRow(
-                listOf(
-                    book.id, book.title, book.subtitle, book.author, book.genre, book.year,
-                    book.publisher, book.pages, book.isbn,
-                    if (book.read) "yes" else "no",
-                    if (book.owned) "no" else "yes",
-                    book.notes,
-                    if (book.addedAt > 0) LocalDate.ofInstant(Instant.ofEpochMilli(book.addedAt), zone).toString() else "",
-                ),
+                if (type.hasRead) {
+                    listOf(
+                        item.id, type.name, item.title, item.subtitle, item.creator, item.genre, item.year,
+                        item.publisher, item.length, item.code, if (item.read) "yes" else "no", wishlist, item.notes, added,
+                    )
+                } else {
+                    listOf(
+                        item.id, type.name, item.title, item.creator, item.genre, item.year,
+                        item.publisher, item.length, item.code, wishlist, item.notes, added,
+                    )
+                },
             )
         }
     }
@@ -59,7 +70,7 @@ object Csv {
 
     // RFC 4180, plus a byte-order mark, semicolons and bare line feeds from spreadsheet apps.
     fun parse(text: String): List<List<String>> {
-        val body = text.removePrefix("﻿")
+        val body = text.removePrefix("\uFEFF")
         val firstLine = body.lineSequence().firstOrNull().orEmpty()
         val separator = if (firstLine.count { it == ';' } > firstLine.count { it == ',' }) ';' else ','
         val rows = mutableListOf<List<String>>()
@@ -90,13 +101,17 @@ object Csv {
         return rows
     }
 
-    data class ImportResult(val books: List<Book>, val added: Int, val updated: Int, val skipped: Int)
+    data class ImportResult(val items: List<Item>, val added: Int, val updated: Int, val skipped: Int)
 
     class NoTitleColumnException : Exception("The file has no Title column")
 
-    // Rows update the book with the same id, ISBN, or title and author; others become new books.
+    // Discogs adds "(2)" to tell artists with the same name apart.
+    private val DISAMBIGUATION = Regex("\\s+\\(\\d+\\)$")
+
+    // Each row's library comes from its Type or Format column, or else [defaultType]. Rows
+    // update the item with the same id, code, or title and creator; others are added.
     // Only columns that are in the file change, and nothing is ever removed.
-    fun merge(existing: List<Book>, text: String, newId: () -> String, now: Long): ImportResult {
+    fun merge(existing: List<Item>, text: String, defaultType: MediaType, newId: () -> String, now: Long): ImportResult {
         val rows = parse(text)
         val header = rows.firstOrNull() ?: throw NoTitleColumnException()
         val columns = mutableMapOf<Column, Int>()
@@ -106,7 +121,7 @@ object Csv {
         }
         if (Column.Title !in columns) throw NoTitleColumnException()
 
-        val books = existing.toMutableList()
+        val items = existing.toMutableList()
         var added = 0
         var updated = 0
         var skipped = 0
@@ -118,25 +133,28 @@ object Csv {
                 skipped++
                 continue
             }
-            val author = cell(Column.Author)
-            val isbn = (cell(Column.Isbn13)?.ifEmpty { null } ?: cell(Column.Isbn))?.let { Isbn.normalize(it) ?: "" }
+            val type = MediaType.parse(cell(Column.Type)) ?: defaultType
+            val creator = cell(Column.Creator)?.replace(DISAMBIGUATION, "")
+            val code = (cell(Column.Isbn13)?.ifEmpty { null } ?: cell(Column.Code))?.let { raw ->
+                if (type.hasRead) Isbn.normalize(raw) ?: "" else Barcode.normalize(raw) ?: raw.filter { it.isDigit() }
+            }
             val id = cell(Column.Id).orEmpty()
-            val index = books.indexOfFirst { id.isNotEmpty() && it.id == id }
+            val index = items.indexOfFirst { id.isNotEmpty() && it.id == id }
                 .takeIf { it >= 0 }
-                ?: books.indexOfFirst { sameBook(it, title, author.orEmpty(), isbn.orEmpty()) }
+                ?: items.indexOfFirst { sameItem(it, type, title, creator.orEmpty(), code.orEmpty()) }
 
-            // Keep the file's id when it's new to us, so a restored shelf.csv still matches later.
-            val freshId = id.takeIf { it.isNotEmpty() && books.none { b -> b.id == it } } ?: newId()
-            val base = if (index >= 0) books[index] else Book(id = freshId, title = title, addedAt = now)
-            val book = base.copy(
+            // Keep the file's id when it's new to us, so a restored file still matches later.
+            val freshId = id.takeIf { it.isNotEmpty() && items.none { b -> b.id == it } } ?: newId()
+            val base = if (index >= 0) items[index] else Item(id = freshId, type = type, title = title, addedAt = now)
+            val item = base.copy(
                 title = title,
                 subtitle = cell(Column.Subtitle) ?: base.subtitle,
-                author = author ?: base.author,
+                creator = creator ?: base.creator,
                 genre = cell(Column.Genre) ?: base.genre,
                 year = cell(Column.Year)?.let { yearOf(it).ifEmpty { it } } ?: base.year,
                 publisher = cell(Column.Publisher) ?: base.publisher,
-                pages = cell(Column.Pages) ?: base.pages,
-                isbn = isbn ?: base.isbn,
+                length = cell(Column.Length) ?: base.length,
+                code = code ?: base.code,
                 read = readOf(cell(Column.Read), cell(Column.Status)) ?: base.read,
                 owned = cell(Column.Wishlist)?.let { yes(it)?.not() }
                     ?: cell(Column.Owned)?.let { yes(it) }
@@ -145,14 +163,14 @@ object Csv {
                 addedAt = cell(Column.Added)?.let { addedAt(it, base.addedAt) } ?: base.addedAt,
             )
             if (index >= 0) {
-                if (book != base) updated++
-                books[index] = book
+                if (item != base) updated++
+                items[index] = item
             } else {
                 added++
-                books.add(book)
+                items.add(item)
             }
         }
-        return ImportResult(books, added, updated, skipped)
+        return ImportResult(items, added, updated, skipped)
     }
 
     private fun yes(value: String): Boolean? = when (value.trim().lowercase()) {
@@ -170,11 +188,13 @@ object Csv {
 
     private val DATE_FORMATS = listOf("yyyy-MM-dd", "yyyy/MM/dd").map { DateTimeFormatter.ofPattern(it) }
 
-    // The file only has the day, so keep the exact time we have when the day hasn't changed.
+    // The file only has the day (Discogs adds a time, which is dropped), so keep the exact
+    // time we have when the day hasn't changed.
     private fun addedAt(value: String, current: Long): Long? {
         val zone = ZoneId.systemDefault()
+        val day = value.trim().take(10)
         val date = DATE_FORMATS.firstNotNullOfOrNull { format ->
-            runCatching { LocalDate.parse(value.trim(), format) }.getOrNull()
+            runCatching { LocalDate.parse(day, format) }.getOrNull()
         } ?: return null
         if (current > 0 && LocalDate.ofInstant(Instant.ofEpochMilli(current), zone) == date) return current
         return date.atStartOfDay(zone).toInstant().toEpochMilli()

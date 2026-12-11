@@ -2,7 +2,7 @@ package com.zachgrosser.shelf
 
 import java.text.Normalizer
 
-// Typo-tolerant matching for searching the shelf and ranking Open Library results.
+// Typo-tolerant matching for searching a library and ranking catalog results.
 object Fuzzy {
 
     private val STOP_WORDS = setOf("the", "a", "an", "of", "and", "by", "in", "on", "to")
@@ -45,20 +45,20 @@ object Fuzzy {
         return if (best.any { it == 0.0 }) 0.0 else best.average()
     }
 
-    fun searchShelf(query: String, books: List<Book>): List<Book> =
-        books.map { it to score(query, listOf(it.title, it.subtitle, it.author, it.genre, it.isbn, it.notes)) }
+    fun searchShelf(query: String, items: List<Item>): List<Item> =
+        items.map { it to score(query, listOf(it.title, it.subtitle, it.creator, it.genre, it.code, it.notes)) }
             .filter { it.second > 0.0 }
-            .sortedWith(compareByDescending<Pair<Book, Double>> { it.second }.thenBy { sortKey(it.first.title) })
+            .sortedWith(compareByDescending<Pair<Item, Double>> { it.second }.thenBy { sortKey(it.first.title) })
             .map { it.first }
 
-    // Open Library already filtered these; rank by how well title and author fit what was typed,
+    // The catalog already filtered these; rank by how well title and creator fit what was typed,
     // and let words that match nothing lower a result rather than drop it.
     fun rankCandidates(query: String, candidates: List<Candidate>): List<Candidate> {
         val wanted = queryTokens(query)
         if (wanted.isEmpty()) return candidates
         return candidates.withIndex()
             .map { (index, candidate) ->
-                val words = (tokens(candidate.title) + tokens(candidate.subtitle) + tokens(candidate.author)).distinct()
+                val words = (tokens(candidate.title) + tokens(candidate.subtitle) + tokens(candidate.creator)).distinct()
                 val score = if (words.isEmpty()) 0.0 else wanted.map { q -> words.maxOf { wordScore(q, it) } }.average()
                 Triple(candidate, score, index)
             }

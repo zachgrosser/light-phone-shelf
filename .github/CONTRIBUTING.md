@@ -1,12 +1,12 @@
 # Contributing
 
-Thanks for wanting to help with Shelf. Bug reports, testing with real books and code are all welcome.
+Thanks for wanting to help with Shelf. Bug reports, testing with real books and records, and code are all welcome.
 
 (The `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` at the root of the repo are Light's, for their SDK. This one is for Shelf.)
 
 ## Where to start
 
-- Found a bug? [Open an issue](https://github.com/zachgrosser/light-phone-shelf/issues/new/choose). If a book looks wrong, its ISBN helps.
+- Found a bug? [Open an issue](https://github.com/zachgrosser/light-phone-shelf/issues/new/choose). If something looks wrong, its barcode or ISBN helps.
 - Want to code? Issues labelled [good first issue](https://github.com/zachgrosser/light-phone-shelf/labels/good%20first%20issue) are small. Leave a comment so we know you're on it.
 - Have an idea? Open an issue first. Shelf is meant to stay small, so it's worth talking it through before building.
 
@@ -24,8 +24,8 @@ Thanks for wanting to help with Shelf. Bug reports, testing with real books and 
 
 - Only change `tool/` and our own docs. The rest is Light's SDK.
 - Use `editText()` for text entry, so Shelf gets Light's system keyboard. See [DEVELOPING.md](../DEVELOPING.md#lights-rules).
-- The shelf stays on the phone. Only ISBNs and search words go to Open Library. No analytics.
-- Keep `shelf.csv` readable by spreadsheet apps, and imports additive: they never delete books.
+- The shelf stays on the phone. Only barcodes and search words go to Open Library or MusicBrainz. No analytics.
+- Keep the CSVs readable by spreadsheet apps, and imports additive: they never delete anything.
 
 ## AI tools
 

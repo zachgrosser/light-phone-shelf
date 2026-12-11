@@ -8,4 +8,4 @@ labels: bug
 
 **What did you expect?**
 
-**Setup:** phone (Light Phone III / emulator), Shelf version (bottom of About). For a book that looks wrong, its ISBN.
+**Setup:** phone (Light Phone III / emulator), Shelf version (bottom of About). For something that looks wrong, its barcode or ISBN.

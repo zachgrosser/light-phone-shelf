@@ -12,53 +12,45 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class Library(val books: List<Book> = emptyList())
+data class Library(val items: List<Item> = emptyList())
 
-// One JSON file in the tool's private storage. [onChange] gets every saved library, so
-// shelf.csv can follow it.
-class ShelfStore(filesDir: File, private val onChange: (List<Book>) -> Unit = {}) {
+// Every library in one JSON file in the tool's private storage. [onChange] gets everything
+// after each save, so the CSVs can follow.
+class ShelfStore(filesDir: File, private val onChange: (List<Item>) -> Unit = {}) {
 
     private val file = File(filesDir, "shelf.json")
 
-    suspend fun books(): List<Book> = locked { read().books }
+    suspend fun items(): List<Item> = locked { read().items }
 
-    suspend fun book(id: String): Book? = books().firstOrNull { it.id == id }
-
-    suspend fun add(candidate: Candidate, owned: Boolean): Book {
-        val book = candidate.toBook(newId(), owned, System.currentTimeMillis())
-        update { it + book }
-        return book
+    suspend fun add(candidate: Candidate, type: MediaType, owned: Boolean): Item {
+        val item = candidate.toItem(newId(), type, owned, System.currentTimeMillis())
+        update { it + item }
+        return item
     }
 
-    suspend fun addTitle(title: String, isbn: String = ""): Book {
-        val book = Book(id = newId(), title = title.trim(), isbn = isbn, addedAt = System.currentTimeMillis())
-        update { it + book }
-        return book
-    }
-
-    suspend fun edit(id: String, change: (Book) -> Book): Book? {
-        var edited: Book? = null
-        update { books -> books.map { if (it.id == id) change(it).also { b -> edited = b } else it } }
+    suspend fun edit(id: String, change: (Item) -> Item): Item? {
+        var edited: Item? = null
+        update { items -> items.map { if (it.id == id) change(it).also { b -> edited = b } else it } }
         return edited
     }
 
-    suspend fun remove(id: String) = update { books -> books.filterNot { it.id == id } }
+    suspend fun remove(id: String) = update { items -> items.filterNot { it.id == id } }
 
-    suspend fun importCsv(text: String): Csv.ImportResult {
+    suspend fun importCsv(text: String, defaultType: MediaType): Csv.ImportResult {
         var result: Csv.ImportResult? = null
-        update { books -> Csv.merge(books, text, ::newId, System.currentTimeMillis()).also { result = it }.books }
+        update { items -> Csv.merge(items, text, defaultType, ::newId, System.currentTimeMillis()).also { result = it }.items }
         return result!!
     }
 
-    suspend fun update(change: (List<Book>) -> List<Book>): List<Book> {
-        val books = locked {
-            val updated = change(read().books)
+    suspend fun update(change: (List<Item>) -> List<Item>): List<Item> {
+        val items = locked {
+            val updated = change(read().items)
             write(Library(updated))
             updated
         }
         changes.value++
-        withContext(Dispatchers.IO) { onChange(books) }
-        return books
+        withContext(Dispatchers.IO) { onChange(items) }
+        return items
     }
 
     private fun read(): Library {

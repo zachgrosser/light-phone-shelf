@@ -31,14 +31,16 @@ In the emulator, set Settings → Allowed Tools → All Tools so Shelf shows up 
 
 To see the Light Flip's smaller screen, run `scripts/emulator.sh screen flip` (and `screen lp3` to go back). For a quicker look, open `ShelfPreviews.kt` in Android Studio and click Split to see every screen at both sizes.
 
-The emulator's camera shows a made-up room, so scanning a real barcode needs a phone. Everything else (search, typing an ISBN, the book screens) works on the emulator.
+The emulator's camera shows a made-up room, so scanning a real barcode needs a phone. Everything else (search, typing a barcode or ISBN, the other screens) works on the emulator.
+
+MusicBrainz allows one request a second per address and is often busy anyway, so music lookups can take a few seconds. Avoid hammering it with scripts from the same network while testing.
 
 Without Light's keyboard app installed, `editText()` falls back to the SDK's own editor, which reports the text a moment before it closes. Shelf waits for it to close (`afterEdit` in `ShelfUi.kt`) before opening the next screen; otherwise the new screen closes along with the editor.
 
 To try the Tool Manager folders without a browser, use `adb` with a debug build:
 
 ```bash
-adb shell run-as com.zachgrosser.shelf cat files/shared/library/shelf.csv
+adb shell run-as com.zachgrosser.shelf cat files/shared/library/books.csv
 ```
 
 To import, push a CSV to `/data/local/tmp/`, copy it into `files/shared/import/` with `run-as`, then reopen Shelf.
