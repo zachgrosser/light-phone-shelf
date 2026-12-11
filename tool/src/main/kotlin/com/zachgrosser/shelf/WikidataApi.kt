@@ -3,7 +3,6 @@ package com.zachgrosser.shelf
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
-import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
@@ -11,15 +10,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 // Films and TV from Wikidata (wikidata.org/w/api.php), no key. Wikidata describes works, not
-// discs, so a scanned barcode is first turned into a product title by UPCitemdb's free plan
-// (100 lookups a day, no key), then looked up by that title.
+// discs, so a scanned barcode is first turned into a shop's title by UPCitemdb, then looked up
+// by that title.
 class WikidataApi : Catalog {
 
     override val name = "Wikidata"
-    override val codeSource = "UPCitemdb"
+    override val codeSource = UpcItemDb.NAME
 
     override suspend fun byCode(code: String): Result<Candidate?> = catalogCall {
-        val product = productTitle(code) ?: return@catalogCall null
+        val product = UpcItemDb.title(code) ?: return@catalogCall null
         val title = cleanProductTitle(product)
         var found: String? = null
         for (attempt in titleAttempts(title)) {
@@ -72,18 +71,8 @@ class WikidataApi : Catalog {
         return response.bodyAsText()
     }
 
-    private suspend fun productTitle(code: String): String? {
-        val response = catalogClient.get(UPC_LOOKUP) { parameter("upc", code) }
-        if (response.status == HttpStatusCode.TooManyRequests) throw BusyException(codeSource)
-        if (response.status == HttpStatusCode.NotFound) return null
-        checkStatus(response)
-        val root = catalogJson.parseToJsonElement(response.bodyAsText()) as? JsonObject ?: return null
-        return root.objects("items").firstNotNullOfOrNull { it.string("title") }
-    }
-
     companion object {
         private const val API = "https://www.wikidata.org/w/api.php"
-        private const val UPC_LOOKUP = "https://api.upcitemdb.com/prod/trial/lookup"
         private const val MAX_RESULTS = 12
 
         // Films have a director; TV series don't always. Games and franchises have directors

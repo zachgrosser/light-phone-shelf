@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 
 val MediaType.searchPrompt: String
     get() = when {
-        hasRead -> "Title or author"
+        isBook -> "Title or author"
         isMusic -> "Album or artist"
         else -> "Title"
     }
@@ -81,7 +81,7 @@ class AddScreen(sealedActivity: SealedLightActivity, private val type: MediaType
     private fun scan() {
         viewModel.say(null)
         navigateTo({ ScanScreen(it, type) }) { value ->
-            if (type.hasRead) {
+            if (type.isBook) {
                 val isbn = Isbn.fromBarcode(value)
                 if (isbn == null) {
                     viewModel.say("That barcode ($value) isn't an ISBN. Look for the one starting 978 or 979, usually on the back cover.")
@@ -116,9 +116,9 @@ class AddScreen(sealedActivity: SealedLightActivity, private val type: MediaType
         editText(title = type.code, text = "", singleLine = true, autoCapitalize = false, submitLabel = "LOOK UP") { result ->
             if (result !is LightTextEditResult.Submitted || result.text.isBlank()) return@editText
             val typed = result.text.trim()
-            val code = if (type.hasRead) Isbn.normalize(typed) else Barcode.normalize(typed)
+            val code = if (type.isBook) Isbn.normalize(typed) else Barcode.normalize(typed)
             when {
-                code == null && type.hasRead ->
+                code == null && type.isBook ->
                     viewModel.say("“$typed” isn't a valid ISBN. It's 10 or 13 digits, sometimes ending in X.")
                 code == null ->
                     viewModel.say("“$typed” isn't a valid barcode. It's the 12 or 13 digits under the bars.")
@@ -137,6 +137,81 @@ class AddScreen(sealedActivity: SealedLightActivity, private val type: MediaType
     }
 }
 
+// Adding from the home screen: a barcode finds its own library, otherwise pick one.
+class AddAnyViewModel : LightViewModel<String>() {
+
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message
+
+    fun say(text: String?) {
+        _message.value = text
+    }
+}
+
+class AddAnyScreen(sealedActivity: SealedLightActivity) : LightScreen<String, AddAnyViewModel>(sealedActivity) {
+
+    override val viewModelClass: Class<AddAnyViewModel>
+        get() = AddAnyViewModel::class.java
+
+    override fun createViewModel() = AddAnyViewModel()
+
+    @Composable
+    override fun Content() {
+        val message by viewModel.message.collectAsState()
+        ShelfTheme {
+            AddAnyContent(
+                message = message,
+                onScan = ::scan,
+                onCode = ::typeCode,
+                onLibrary = { type -> navigateTo({ AddScreen(it, type, wishlist = false) }) { id -> goBack(id) } },
+                onBack = { goBack() },
+            )
+        }
+    }
+
+    private fun scan() {
+        viewModel.say(null)
+        navigateTo({ ScanScreen(it, null) }) { value ->
+            val code = Barcode.normalize(value)
+            if (code == null) viewModel.say("Couldn't read that barcode ($value). Try again, or type it.") else lookUp(code)
+        }
+    }
+
+    private fun lookUp(code: String) =
+        navigateTo({ PreviewScreen(it, null, PreviewSource.Lookup(code), wishlist = false) }) { id -> goBack(id) }
+
+    private fun typeCode() {
+        viewModel.say(null)
+        editText(title = "Barcode or ISBN", text = "", singleLine = true, autoCapitalize = false, submitLabel = "LOOK UP") { result ->
+            if (result !is LightTextEditResult.Submitted || result.text.isBlank()) return@editText
+            val typed = result.text.trim()
+            val code = Barcode.normalize(typed) ?: Isbn.normalize(typed)
+            if (code == null) {
+                viewModel.say("“$typed” isn't a valid barcode. It's the 12 or 13 digits under the bars.")
+            } else {
+                viewModel.afterEdit { lookUp(code) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AddAnyContent(
+    message: String?,
+    onScan: () -> Unit,
+    onCode: () -> Unit,
+    onLibrary: (MediaType) -> Unit,
+    onBack: () -> Unit,
+) {
+    ShelfPage(title = "Add", onBack = onBack) {
+        message?.let { StatusLine(it) }
+        ListRow(title = "Scan barcode", detail = "Shelf works out which library it goes in", onClick = onScan)
+        ListRow(title = "Type the barcode", detail = "For a barcode that won't scan", onClick = onCode)
+        ListHeading("Or search a library")
+        MediaType.entries.forEach { type -> ListRow(title = type.title, onClick = { onLibrary(type) }) }
+    }
+}
+
 @Composable
 internal fun AddContent(
     type: MediaType,
@@ -152,20 +227,21 @@ internal fun AddContent(
         message?.let { StatusLine(it) }
         ListRow(title = "Scan barcode", detail = type.barcodeHint, onClick = onScan)
         ListRow(title = "Search", detail = "Find it by ${type.searchPrompt.lowercase()}", onClick = onSearch)
-        ListRow(title = "Type the ${if (type.hasRead) "ISBN" else "barcode"}", detail = "For a barcode that won't scan", onClick = onCode)
+        ListRow(title = "Type the ${if (type.isBook) "ISBN" else "barcode"}", detail = "For a barcode that won't scan", onClick = onCode)
         ListRow(title = "Enter it yourself", detail = "Start with the title, add the rest after", onClick = onManual)
     }
 }
 
-class ScanScreen(sealedActivity: SealedLightActivity, private val type: MediaType) : SimpleLightScreen<String>(sealedActivity) {
+// [type] is null when scanning from the home screen, so anything goes.
+class ScanScreen(sealedActivity: SealedLightActivity, private val type: MediaType?) : SimpleLightScreen<String>(sealedActivity) {
 
     @Composable
     override fun Content() {
         var scanned by remember { mutableStateOf<String?>(null) }
         ShelfTheme {
             LightQrCodeScanner(
-                title = if (type.hasRead) "Scan ISBN" else "Scan barcode",
-                formats = if (type.hasRead) {
+                title = if (type?.isBook == true) "Scan ISBN" else "Scan barcode",
+                formats = if (type?.isBook == true) {
                     listOf(LightBarcodeFormats.EAN_13)
                 } else {
                     listOf(LightBarcodeFormats.UPC_A, LightBarcodeFormats.EAN_13, LightBarcodeFormats.EAN_8)

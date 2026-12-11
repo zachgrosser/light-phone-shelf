@@ -18,10 +18,6 @@ import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -37,7 +33,7 @@ data class ItemState(
 
 // The fields that open the keyboard.
 enum class ItemField(val singleLine: Boolean = true) {
-    Title, Subtitle, Creator, Genre, Year, Publisher, Length, Code, Notes(singleLine = false);
+    Title, Subtitle, Creator, Genre, Year, Publisher, Length, Code, Acquired, Notes(singleLine = false);
 
     fun label(type: MediaType) = when (this) {
         Creator -> type.creator
@@ -52,7 +48,7 @@ enum class ItemField(val singleLine: Boolean = true) {
         get() = when (this) {
             Title -> "Untitled"
             Subtitle -> "None"
-            Year -> "Year"
+            Year, Acquired -> "Year"
             Notes -> "Thoughts, tags, who has it…"
             else -> "Not set"
         }
@@ -66,6 +62,7 @@ enum class ItemField(val singleLine: Boolean = true) {
         Publisher -> item.publisher
         Length -> item.length
         Code -> item.code
+        Acquired -> item.acquiredYear
         Notes -> item.notes
     }
 
@@ -80,17 +77,21 @@ enum class ItemField(val singleLine: Boolean = true) {
             Publisher -> item.copy(publisher = value)
             Length -> item.copy(length = value)
             Code -> {
-                val checked = if (item.type.hasRead) Isbn.normalize(value) else Barcode.normalize(value)
+                val checked = if (item.type.isBook) Isbn.normalize(value) else Barcode.normalize(value)
                 item.copy(code = checked ?: value)
             }
+            Acquired -> item.copy(acquired = yearOf(value).ifEmpty { value })
             Notes -> item.copy(notes = value)
         }
     }
 
     companion object {
-        // In the order they're listed under Details. Albums don't have subtitles.
-        fun details(type: MediaType) =
-            listOf(Creator, Genre, Year, Publisher, Length, Code) + (if (type.hasRead) listOf(Subtitle) else emptyList()) + Title
+        // In the order they're listed under Details. Only books have subtitles, and wishlist
+        // items haven't been acquired.
+        fun details(item: Item) =
+            listOf(Creator, Genre, Year, Publisher, Length, Code) +
+                (if (item.owned) listOf(Acquired) else emptyList()) +
+                (if (item.type.isBook) listOf(Subtitle) else emptyList()) + Title
     }
 }
 
@@ -112,7 +113,7 @@ class ItemViewModel(private val store: ShelfStore, private val id: String) : Lig
 
     fun toggleRead() = edit { it.copy(read = !it.read) }
 
-    fun toggleWishlist() = edit { it.copy(owned = !it.owned) }
+    fun toggleWishlist() = edit { if (it.owned) it.copy(owned = false) else it.owning(System.currentTimeMillis()) }
 
     private fun edit(change: (Item) -> Item) {
         _state.update { it.copy(confirmRemove = false) }
@@ -188,7 +189,7 @@ internal fun ItemContent(
     val type = item.type
     ShelfPage(title = if (item.owned) type.heading else "Wishlist", onBack = onBack) {
         Summary(item.title, item.subtitle, item.creator, onClick = { onEdit(ItemField.Title) })
-        if (type.hasRead) Toggle("Read", item.read, onToggleRead)
+        type.done?.let { Toggle(it, item.read, onToggleRead) }
         Toggle("On wishlist", !item.owned, onToggleWishlist)
         NotesField(item.notes, onClick = { onEdit(ItemField.Notes) })
         val tags = tagsOf(item, TagKind.Creator).map { TagKind.Creator to it } + tagsOf(item, TagKind.Genre).map { TagKind.Genre to it }
@@ -203,10 +204,9 @@ internal fun ItemContent(
             }
         }
         ListHeading("Details")
-        ItemField.details(type).forEach { field ->
+        ItemField.details(item).forEach { field ->
             Field(field.label(type), field.of(item), field.placeholder, onClick = { onEdit(field) })
         }
-        if (item.addedAt > 0) Field("Added", formatDate(item.addedAt), "", onClick = null)
         ListHeading("")
         ActionRow(if (confirmRemove) "Tap again to remove it" else "Remove from Shelf", onRemove)
     }
@@ -258,8 +258,3 @@ private fun NotesField(notes: String, onClick: () -> Unit) {
         )
     }
 }
-
-private val DATE_FORMAT = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-
-fun formatDate(millis: Long): String =
-    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().format(DATE_FORMAT)

@@ -29,9 +29,9 @@ data class LibraryState(
     val shown: List<Item> get() = itemsIn(view, items)
 }
 
-class LibraryViewModel(private val store: ShelfStore, type: MediaType) : LightViewModel<Unit>() {
+class LibraryViewModel(private val store: ShelfStore, type: MediaType, view: ShelfView) : LightViewModel<Unit>() {
 
-    private val _state = MutableStateFlow(LibraryState(type))
+    private val _state = MutableStateFlow(LibraryState(type, view = view))
     val state: StateFlow<LibraryState> = _state
 
     init {
@@ -42,17 +42,19 @@ class LibraryViewModel(private val store: ShelfStore, type: MediaType) : LightVi
             }
         }
     }
-
-    fun show(view: ShelfView) = _state.update { it.copy(view = view) }
 }
 
-class LibraryScreen(sealedActivity: SealedLightActivity, private val type: MediaType) :
-    LightScreen<Unit, LibraryViewModel>(sealedActivity) {
+// The whole library, or one view of it opened from the picker, so Back returns there.
+class LibraryScreen(
+    sealedActivity: SealedLightActivity,
+    private val type: MediaType,
+    private val view: ShelfView = ShelfView.All,
+) : LightScreen<Unit, LibraryViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<LibraryViewModel>
         get() = LibraryViewModel::class.java
 
-    override fun createViewModel() = LibraryViewModel(lightContext.shelfStore(), type)
+    override fun createViewModel() = LibraryViewModel(lightContext.shelfStore(), type, view)
 
     @Composable
     override fun Content() {
@@ -61,7 +63,9 @@ class LibraryScreen(sealedActivity: SealedLightActivity, private val type: Media
             LibraryContent(
                 state = state,
                 onItem = { openItem(it) },
-                onPickView = { navigateTo({ ViewPickerScreen(it, type, state.view) }, viewModel::show) },
+                onPickView = {
+                    if (view == ShelfView.All) navigateTo({ ViewPickerScreen(it, type) }) else goBack()
+                },
                 onSearch = ::search,
                 onAdd = {
                     navigateTo({ AddScreen(it, type, wishlist = state.view == ShelfView.Wishlist) }) { id -> openItem(id) }
@@ -126,27 +130,29 @@ internal fun LibraryContent(
     }
 }
 
-// Plain choice list: tap one and go back.
-class ViewPickerScreen(sealedActivity: SealedLightActivity, private val type: MediaType, private val current: ShelfView) :
-    SimpleLightScreen<ShelfView>(sealedActivity) {
+// Choosing the whole library goes back to it; the others open on top of this list.
+class ViewPickerScreen(sealedActivity: SealedLightActivity, private val type: MediaType) :
+    SimpleLightScreen<Unit>(sealedActivity) {
 
     @Composable
     override fun Content() {
         ShelfTheme {
-            ViewPickerContent(type, current, onPick = { goBack(it) }, onBack = { goBack() })
+            ViewPickerContent(
+                type,
+                onPick = { view ->
+                    if (view == ShelfView.All) goBack() else navigateTo({ LibraryScreen(it, type, view) })
+                },
+                onBack = { goBack() },
+            )
         }
     }
 }
 
 @Composable
-internal fun ViewPickerContent(type: MediaType, current: ShelfView, onPick: (ShelfView) -> Unit, onBack: () -> Unit) {
-    ShelfPage(title = "Show", onBack = onBack) {
+internal fun ViewPickerContent(type: MediaType, onPick: (ShelfView) -> Unit, onBack: () -> Unit) {
+    ShelfPage(title = "Which ${type.nouns}", onBack = onBack) {
         ShelfView.of(type).forEach { view ->
-            ListRow(
-                title = view.title(type),
-                detail = view.detail(type) + if (view == current) " · showing" else "",
-                onClick = { onPick(view) },
-            )
+            ListRow(title = view.title(type), detail = view.detail(type), onClick = { onPick(view) })
         }
     }
 }

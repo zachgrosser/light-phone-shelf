@@ -1,20 +1,15 @@
 package com.zachgrosser.shelf
 
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
 // A CSV per library for the Tool Manager, and reading CSVs uploaded there (Shelf's own, or
 // from a spreadsheet or another app).
 object Csv {
 
-    fun header(type: MediaType): List<String> = if (type.hasRead) {
-        listOf("id", "type", "title", "subtitle", "author", "genre", "year", "publisher", "pages", "isbn", "read", "wishlist", "notes", "added")
-    } else {
-        // artist, label, tracks for music; director, studio, minutes for video.
-        listOf("id", "type", "title", type.creator.lowercase(), "genre", "year", type.publisher.lowercase(), type.length.lowercase(), "barcode", "wishlist", "notes", "added")
-    }
+    // author, publisher, pages for books; artist, label, tracks for music; director, studio,
+    // minutes for video.
+    fun header(type: MediaType): List<String> =
+        listOf("id", "type", "title") + (if (type.isBook) listOf("subtitle") else emptyList()) +
+            listOf(type.creator, "genre", "year", type.publisher, type.length, type.code).map { it.lowercase() } +
+            listOfNotNull(type.done?.lowercase()) + listOf("wishlist", "notes", "acquired")
 
     private enum class Column(vararg val names: String) {
         Id("id"),
@@ -28,35 +23,29 @@ object Csv {
         Length("pages", "number of pages", "page count", "tracks", "track count", "minutes", "runtime", "running time"),
         Isbn13("isbn13", "isbn-13", "isbn 13"),
         Code("isbn", "isbn10", "isbn-10", "barcode", "upc", "ean"),
-        Read("read"),
+        Read("read", "watched"),
         Status("status", "exclusive shelf", "shelf"),
         Wishlist("wishlist"),
         Owned("owned"),
         Notes("notes", "note", "private notes", "collection notes"),
-        Added("added", "date added"),
+        // Older Shelf files and Goodreads have the day it was added instead.
+        Acquired("acquired", "year acquired", "added", "date added"),
     }
 
-    fun encode(items: List<Item>, type: MediaType, zone: ZoneId = ZoneId.systemDefault()): String = buildString {
+    fun encode(items: List<Item>, type: MediaType): String = buildString {
         appendRow(header(type))
         val ofType = items.filter { it.type == type }
         itemsIn(ShelfView.All, ofType).plus(itemsIn(ShelfView.Wishlist, ofType)).forEach { item ->
-            val added = if (item.addedAt > 0) LocalDate.ofInstant(Instant.ofEpochMilli(item.addedAt), zone).toString() else ""
-            val wishlist = if (item.owned) "no" else "yes"
             appendRow(
-                if (type.hasRead) {
-                    listOf(
-                        item.id, type.name, item.title, item.subtitle, item.creator, item.genre, item.year,
-                        item.publisher, item.length, item.code, if (item.read) "yes" else "no", wishlist, item.notes, added,
-                    )
-                } else {
-                    listOf(
-                        item.id, type.name, item.title, item.creator, item.genre, item.year,
-                        item.publisher, item.length, item.code, wishlist, item.notes, added,
-                    )
-                },
+                listOf(item.id, type.name, item.title) + (if (type.isBook) listOf(item.subtitle) else emptyList()) +
+                    listOf(item.creator, item.genre, item.year, item.publisher, item.length, item.code) +
+                    (if (type.hasDone) listOf(yesNo(item.read)) else emptyList()) +
+                    listOf(yesNo(!item.owned), item.notes, if (item.owned) item.acquiredYear else ""),
             )
         }
     }
+
+    private fun yesNo(value: Boolean) = if (value) "yes" else "no"
 
     private fun StringBuilder.appendRow(cells: List<String>) {
         cells.joinTo(this, ",") { cell ->
@@ -137,7 +126,7 @@ object Csv {
             val type = MediaType.parse(cell(Column.Type)) ?: defaultType
             val creator = cell(Column.Creator)?.replace(DISAMBIGUATION, "")
             val code = (cell(Column.Isbn13)?.ifEmpty { null } ?: cell(Column.Code))?.let { raw ->
-                if (type.hasRead) Isbn.normalize(raw) ?: "" else Barcode.normalize(raw) ?: raw.filter { it.isDigit() }
+                if (type.isBook) Isbn.normalize(raw) ?: "" else Barcode.normalize(raw) ?: raw.filter { it.isDigit() }
             }
             val id = cell(Column.Id).orEmpty()
             val index = items.indexOfFirst { id.isNotEmpty() && it.id == id }
@@ -161,7 +150,9 @@ object Csv {
                     ?: cell(Column.Owned)?.let { yes(it) }
                     ?: base.owned,
                 notes = cell(Column.Notes) ?: base.notes,
-                addedAt = cell(Column.Added)?.let { addedAt(it, base.addedAt) } ?: base.addedAt,
+                // Our own files write the year even when it's only the year it was added.
+                acquired = cell(Column.Acquired)?.let { yearOf(it).ifEmpty { it } }
+                    ?.takeIf { it != base.acquiredYear } ?: base.acquired,
             )
             if (index >= 0) {
                 if (item != base) updated++
@@ -182,22 +173,8 @@ object Csv {
 
     private fun readOf(read: String?, status: String?): Boolean? =
         read?.let { yes(it) } ?: when (status?.trim()?.lowercase()) {
-            "read", "finished" -> true
-            "unread", "to-read", "to read", "currently-reading", "reading" -> false
+            "read", "finished", "watched" -> true
+            "unread", "to-read", "to read", "currently-reading", "reading", "unwatched" -> false
             else -> null
         }
-
-    private val DATE_FORMATS = listOf("yyyy-MM-dd", "yyyy/MM/dd").map { DateTimeFormatter.ofPattern(it) }
-
-    // The file only has the day (Discogs adds a time, which is dropped), so keep the exact
-    // time we have when the day hasn't changed.
-    private fun addedAt(value: String, current: Long): Long? {
-        val zone = ZoneId.systemDefault()
-        val day = value.trim().take(10)
-        val date = DATE_FORMATS.firstNotNullOfOrNull { format ->
-            runCatching { LocalDate.parse(day, format) }.getOrNull()
-        } ?: return null
-        if (current > 0 && LocalDate.ofInstant(Instant.ofEpochMilli(current), zone) == date) return current
-        return date.atStartOfDay(zone).toInstant().toEpochMilli()
-    }
 }

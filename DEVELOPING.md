@@ -33,7 +33,7 @@ To see the Light Flip's smaller screen, run `scripts/emulator.sh screen flip` (a
 
 The emulator's camera shows a made-up room, so scanning a real barcode needs a phone. Everything else (search, typing a barcode or ISBN, the other screens) works on the emulator.
 
-MusicBrainz allows one request a second per address and is often busy anyway, so music lookups can take a few seconds. Avoid hammering it with scripts from the same network while testing. UPCitemdb's free plan (film barcodes) allows 100 lookups a day per address, which testing can use up.
+MusicBrainz allows one request a second per address and is often busy anyway, so music lookups can take a few seconds. Avoid hammering it with scripts from the same network while testing. UPCitemdb's free plan (film barcodes, and music ones MusicBrainz lacks) allows 100 lookups a day per address, which testing can use up.
 
 Without Light's keyboard app installed, `editText()` falls back to the SDK's own editor, which reports the text a moment before it closes. Shelf waits for it to close (`afterEdit` in `ShelfUi.kt`) before opening the next screen; otherwise the new screen closes along with the editor.
 

@@ -1,7 +1,6 @@
 package com.zachgrosser.shelf
 
 import java.io.File
-import java.time.ZoneOffset
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -75,7 +74,7 @@ class ModelsTest {
     fun `directors split like authors`() {
         val film = Item("f", MediaType.DVD, "The Matrix", creator = "Lana Wachowski, Lilly Wachowski")
         assertEquals(listOf("Lana Wachowski", "Lilly Wachowski"), tagsOf(film, TagKind.Creator))
-        assertEquals(listOf(Status.Owned, Status.Wishlist), Status.choices(MediaType.VHS))
+        assertEquals(listOf(Status.Unread, Status.Read, Status.Wishlist, Status.WishlistRead), Status.choices(MediaType.VHS))
     }
 
     @Test
@@ -102,9 +101,36 @@ class ModelsTest {
     fun `statuses round trip`() {
         val record = Item("r", MediaType.Vinyl, "Rumours")
         for (item in listOf(books[0], record)) {
-            Status.choices(item.type).forEach { status -> assertEquals(status, Status.of(status.applyTo(item))) }
+            Status.choices(item.type).forEach { status -> assertEquals(status, Status.of(status.applyTo(item, 0))) }
         }
-        assertFalse(Status.Wishlist.applyTo(books[0]).owned)
+        assertFalse(Status.Wishlist.applyTo(books[0], 0).owned)
+    }
+
+    @Test
+    fun `films are watched, music is neither`() {
+        assertEquals(listOf(ShelfView.All, ShelfView.Unread, ShelfView.Read, ShelfView.Wishlist), ShelfView.of(MediaType.VHS))
+        assertEquals("Unwatched", ShelfView.Unread.title(MediaType.DVD))
+        assertEquals("DVDs you own and have watched", ShelfView.Read.detail(MediaType.DVD))
+        assertEquals("No VHS tapes marked watched yet. Open a VHS tape and turn on Watched.", ShelfView.Read.empty(MediaType.VHS))
+        assertEquals("Wishlist, watched", Status.WishlistRead.label(MediaType.BluRay))
+        assertEquals(listOf(ShelfView.All, ShelfView.Wishlist), ShelfView.of(MediaType.CD))
+        val film = Item("m", MediaType.DVD, "The Matrix", creator = "Lana Wachowski", read = true)
+        assertEquals("Lana Wachowski · Watched", describe(film))
+        assertEquals(Status.WishlistRead, Status.of(film.copy(owned = false)))
+    }
+
+    @Test
+    fun `acquired is the year added until it's changed`() {
+        val dec2025 = 1_765_411_200_000
+        val added = Item("a", title = "Dune", addedAt = dec2025)
+        assertEquals("2025", added.acquiredYear)
+        assertEquals("1998", added.copy(acquired = "1998").acquiredYear)
+        // Off the wishlist, it's acquired the year that happens, not the year it was wished for.
+        val wished = Item("w", title = "Piranesi", owned = false, addedAt = dec2025)
+        val bought = Status.Read.applyTo(wished, now = 1_790_000_000_000)
+        assertTrue(bought.owned && bought.read)
+        assertEquals("2026", bought.acquiredYear)
+        assertEquals("1998", wished.copy(acquired = "1998").owning(1_790_000_000_000).acquired)
     }
 }
 
@@ -116,12 +142,12 @@ class CsvTest {
     @Test
     fun `exports and reads back everything`() {
         val books = listOf(
-            Item("a", title = "The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy", code = "9780547928227", read = true, notes = "Lent to Sam, \"soon\"\nback by May", addedAt = 1_765_411_200_000),
+            Item("a", title = "The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy", code = "9780547928227", read = true, notes = "Lent to Sam, \"soon\"\nback by May", acquired = "2019"),
             Item("b", title = "Piranesi", creator = "Susanna Clarke", owned = false),
         )
-        val csv = Csv.encode(books, MediaType.Book, ZoneOffset.UTC)
-        assertTrue(csv.startsWith("id,type,title,subtitle,author,genre,year,publisher,pages,isbn,read,wishlist,notes,added\r\n"))
-        assertTrue(",2025-12-11\r\n" in csv)
+        val csv = Csv.encode(books, MediaType.Book)
+        assertTrue(csv.startsWith("id,type,title,subtitle,author,genre,year,publisher,pages,isbn,read,wishlist,notes,acquired\r\n"))
+        assertTrue("back by May\",2019\r\n" in csv)
         val result = Csv.merge(emptyList(), csv, MediaType.Book, newId, now = 0)
         assertEquals(2, result.added)
         assertEquals(books.map { it.copy(addedAt = 0) }, result.items.map { it.copy(addedAt = 0) })
@@ -194,7 +220,7 @@ class CsvTest {
             Item("r", MediaType.Vinyl, "Rumours", creator = "Fleetwood Mac", publisher = "Warner Bros.", length = "11", code = "075992731310", owned = false),
         )
         val vinyl = Csv.encode(items, MediaType.Vinyl)
-        assertEquals("id,type,title,artist,genre,year,label,tracks,barcode,wishlist,notes,added\r\nr,Vinyl,Rumours,Fleetwood Mac,,,Warner Bros.,11,075992731310,yes,,\r\n", vinyl)
+        assertEquals("id,type,title,artist,genre,year,label,tracks,barcode,wishlist,notes,acquired\r\nr,Vinyl,Rumours,Fleetwood Mac,,,Warner Bros.,11,075992731310,yes,,\r\n", vinyl)
         assertFalse("Hobbit" in vinyl)
         // Read back into a shelf that has neither, under the wrong default: the type column wins.
         val result = Csv.merge(emptyList(), vinyl, MediaType.Book, newId, now = 0)
@@ -204,7 +230,7 @@ class CsvTest {
     @Test
     fun `video files name their columns for film`() {
         assertEquals(
-            listOf("id", "type", "title", "director", "genre", "year", "studio", "minutes", "barcode", "wishlist", "notes", "added"),
+            listOf("id", "type", "title", "director", "genre", "year", "studio", "minutes", "barcode", "watched", "wishlist", "notes", "acquired"),
             Csv.header(MediaType.BluRay),
         )
         val film = Item("m", MediaType.BluRay, "The Matrix", creator = "Lana Wachowski, Lilly Wachowski", length = "136")
@@ -223,7 +249,7 @@ class CsvTest {
         assertEquals(MediaType.Vinyl, rumours.type)
         assertEquals("Warner Bros. Records", rumours.publisher)
         assertEquals("Gatefold", rumours.notes)
-        assertTrue(rumours.addedAt > 0)
+        assertEquals("2024", rumours.acquired)
         assertEquals(MediaType.CD, nevermind.type)
         assertEquals("Nirvana", nevermind.creator)
     }

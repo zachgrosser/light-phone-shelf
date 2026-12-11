@@ -24,10 +24,20 @@ enum class MediaType(
     BluRay("Blu-rays", "Blu-ray", "Blu-rays", "Director", "Studio", "Minutes", "Barcode", "Released", "blu-rays.csv"),
     VHS("VHS", "VHS tape", "VHS tapes", "Director", "Studio", "Minutes", "Barcode", "Released", "vhs.csv");
 
-    // Only books are read; music and video are just owned or wished for.
-    val hasRead: Boolean get() = this == Book
+    val isBook: Boolean get() = this == Book
 
     val isMusic: Boolean get() = this == CD || this == Cassette || this == Vinyl
+
+    // Books are read and films watched. Music is just owned or wished for.
+    val done: String? get() = when {
+        isBook -> "Read"
+        isMusic -> null
+        else -> "Watched"
+    }
+
+    val hasDone: Boolean get() = done != null
+
+    val notDone: String get() = if (isBook) "Unread" else "Unwatched"
 
     val heading: String get() = noun.replaceFirstChar { it.uppercase() }
 
@@ -66,12 +76,22 @@ data class Item(
     val publisher: String = "",
     val length: String = "",
     val code: String = "",
+    // Read for books, watched for films.
     val read: Boolean = false,
     // false means it's on the wishlist.
     val owned: Boolean = true,
     val notes: String = "",
     val addedAt: Long = 0,
-)
+    // The year it joined the library. Empty means the year it was added to Shelf.
+    val acquired: String = "",
+) {
+    val acquiredYear: String
+        get() = acquired.ifEmpty { if (addedAt > 0) yearAt(addedAt) else "" }
+
+    // Coming off the wishlist: acquired this year, unless it already says otherwise.
+    fun owning(now: Long): Item =
+        if (owned) this else copy(owned = true, acquired = acquired.ifEmpty { yearAt(now) })
+}
 
 // Something found in a catalog, before it's saved. [ref] is the catalog's own id, for filling
 // in details later, and [about] a line for the search results that isn't kept.
@@ -87,7 +107,7 @@ data class Candidate(
     val ref: String = "",
     val about: String = "",
 ) {
-    fun toItem(id: String, type: MediaType, owned: Boolean, addedAt: Long) = Item(
+    fun toItem(id: String, type: MediaType, owned: Boolean, addedAt: Long, acquired: String = "") = Item(
         id = id,
         type = type,
         title = title,
@@ -100,26 +120,32 @@ data class Candidate(
         code = code,
         owned = owned,
         addedAt = addedAt,
+        acquired = acquired,
     )
 }
 
 enum class ShelfView {
     All, Unread, Read, Wishlist;
 
-    fun title(type: MediaType) = if (this == All) type.title else name
+    fun title(type: MediaType) = when (this) {
+        All -> type.title
+        Unread -> type.notDone
+        Read -> type.done ?: name
+        Wishlist -> name
+    }
 
     fun detail(type: MediaType) = when (this) {
         All -> "Every ${type.noun} you own"
-        Unread -> "Books you own and haven't read"
-        Read -> "Books you own and have read"
-        Wishlist -> "${type.nouns.replaceFirstChar { it.uppercase() }} you'd like to get"
+        Unread -> "${type.nouns.capitalized()} you own and haven't ${type.done?.lowercase()}"
+        Read -> "${type.nouns.capitalized()} you own and have ${type.done?.lowercase()}"
+        Wishlist -> "${type.nouns.capitalized()} you'd like to get"
     }
 
     fun empty(type: MediaType) = when (this) {
         All -> "No ${type.nouns} yet. Tap + to add one by scanning its barcode or searching for it."
-        Unread -> "No unread books."
-        Read -> "No books marked read yet. Open a book and turn on Read."
-        Wishlist -> "${type.nouns.replaceFirstChar { it.uppercase() }} you'd like to get go here. " +
+        Unread -> "No ${type.notDone.lowercase()} ${type.nouns}."
+        Read -> "No ${type.nouns} marked ${type.done?.lowercase()} yet. Open a ${type.noun} and turn on ${type.done}."
+        Wishlist -> "${type.nouns.capitalized()} you'd like to get go here. " +
             "Tap +, find one and choose Add to wishlist."
     }
 
@@ -131,9 +157,11 @@ enum class ShelfView {
     }
 
     companion object {
-        fun of(type: MediaType) = if (type.hasRead) entries else listOf(All, Wishlist)
+        fun of(type: MediaType) = if (type.hasDone) entries else listOf(All, Wishlist)
     }
 }
+
+private fun String.capitalized() = replaceFirstChar { it.uppercase() }
 
 private val LEADING_ARTICLE = Regex("^(the|a|an)\\s+", RegexOption.IGNORE_CASE)
 
@@ -146,7 +174,7 @@ fun describe(item: Item): String = listOfNotNull(
     item.creator.ifBlank { null },
     when {
         !item.owned -> "Wishlist"
-        item.read && item.type.hasRead -> "Read"
+        item.read && item.type.hasDone -> item.type.done
         else -> null
     },
 ).joinToString(" · ")
@@ -162,6 +190,9 @@ private val YEAR = Regex("\\b(1[0-9]{3}|20[0-9]{2})\\b")
 // Dates come as "2012", "March 2012", "2012-03-01" and so on.
 fun yearOf(date: String?): String = date?.let { YEAR.find(it)?.value }.orEmpty()
 
+fun yearAt(millis: Long): String =
+    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).year.toString()
+
 // More than two names is usually an illustrator or translator list; keep it short.
 fun joinAuthors(names: List<String>): String {
     val distinct = names.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -171,34 +202,39 @@ fun joinAuthors(names: List<String>): String {
     }
 }
 
-// The statuses a list can switch an item between. Wishlist books keep their read flag.
-enum class Status(val label: String) {
-    Unread("Unread"),
-    Read("Read"),
-    Wishlist("Wishlist"),
-    WishlistRead("Wishlist, read"),
-    Owned("In library");
+// The statuses a list can switch an item between. Wishlist books and films keep their
+// read or watched flag.
+enum class Status {
+    Unread, Read, Wishlist, WishlistRead, Owned;
+
+    fun label(type: MediaType) = when (this) {
+        Unread -> type.notDone
+        Read -> type.done.orEmpty()
+        Wishlist -> "Wishlist"
+        WishlistRead -> "Wishlist, ${type.done?.lowercase()}"
+        Owned -> "In library"
+    }
 
     fun detail(type: MediaType) = when (this) {
         Unread, Read -> "On your shelf"
         Wishlist -> "Not yours yet"
-        WishlistRead -> "Read it, don't own it"
+        WishlistRead -> "${type.done} it, don't own it"
         Owned -> "One of your ${type.nouns}"
     }
 
-    fun applyTo(item: Item): Item = when (this) {
-        Unread -> item.copy(owned = true, read = false)
-        Read -> item.copy(owned = true, read = true)
+    fun applyTo(item: Item, now: Long): Item = when (this) {
+        Unread -> item.owning(now).copy(read = false)
+        Read -> item.owning(now).copy(read = true)
         Wishlist -> item.copy(owned = false, read = false)
         WishlistRead -> item.copy(owned = false, read = true)
-        Owned -> item.copy(owned = true)
+        Owned -> item.owning(now)
     }
 
     companion object {
-        fun choices(type: MediaType) = if (type.hasRead) listOf(Unread, Read, Wishlist, WishlistRead) else listOf(Owned, Wishlist)
+        fun choices(type: MediaType) = if (type.hasDone) listOf(Unread, Read, Wishlist, WishlistRead) else listOf(Owned, Wishlist)
 
         fun of(item: Item): Status = when {
-            !item.type.hasRead -> if (item.owned) Owned else Wishlist
+            !item.type.hasDone -> if (item.owned) Owned else Wishlist
             item.owned && item.read -> Read
             item.owned -> Unread
             item.read -> WishlistRead

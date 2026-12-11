@@ -35,7 +35,7 @@ class TagViewModel(private val store: ShelfStore, type: MediaType, kind: TagKind
     }
 
     fun setStatus(id: String, status: Status) {
-        viewModelScope.launch { store.edit(id, status::applyTo) }
+        viewModelScope.launch { store.edit(id) { status.applyTo(it, System.currentTimeMillis()) } }
     }
 }
 
@@ -93,16 +93,16 @@ internal fun TagContent(
                 // An author's list doesn't need the author on every row.
                 detail = if (state.kind == TagKind.Creator) item.genre else item.creator,
                 onClick = { onItem(item.id) },
-                trailing = { StatusButton(Status.of(item)) { onStatus(item) } },
+                trailing = { StatusButton(type, Status.of(item)) { onStatus(item) } },
             )
         }
     }
 }
 
 @Composable
-private fun StatusButton(status: Status, onClick: () -> Unit) {
+private fun StatusButton(type: MediaType, status: Status, onClick: () -> Unit) {
     LightText(
-        text = status.label,
+        text = status.label(type),
         variant = LightTextVariant.Detail,
         underline = true,
         modifier = Modifier
@@ -130,7 +130,7 @@ internal fun StatusPickerContent(type: MediaType, title: String, current: Status
     ShelfPage(title = title, onBack = onBack) {
         Status.choices(type).forEach { status ->
             ListRow(
-                title = status.label,
+                title = status.label(type),
                 detail = status.detail(type) + if (status == current) " · now" else "",
                 onClick = { onPick(status) },
             )

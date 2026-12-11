@@ -10,7 +10,7 @@ import androidx.compose.ui.tooling.preview.Preview
 annotation class LightDevicePreviews
 
 private val SAMPLE_BOOKS = listOf(
-    Item("1", title = "The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy", year = "2012", publisher = "Mariner Books", length = "300", code = "9780547928227", read = true, notes = "Lent to Sam in March.", addedAt = 1_765_000_000_000),
+    Item("1", title = "The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy", year = "2012", publisher = "Mariner Books", length = "300", code = "9780547928227", read = true, notes = "Lent to Sam in March.", acquired = "2019"),
     Item("2", title = "Project Hail Mary", creator = "Andy Weir", genre = "Science fiction"),
     Item("3", title = "A Room of One's Own", creator = "Virginia Woolf", genre = "Essays", read = true),
     Item("4", title = "Piranesi", creator = "Susanna Clarke", genre = "Fantasy", owned = false),
@@ -28,13 +28,13 @@ private val SAMPLE_ALL = SAMPLE_BOOKS + SAMPLE_RECORDS + Item("8", MediaType.CD,
 @LightDevicePreviews
 @Composable
 private fun HomePreview() = ShelfTheme {
-    HomeContent(HomeState(loaded = true, items = SAMPLE_ALL), {}, {})
+    HomeContent(HomeState(loaded = true, items = SAMPLE_ALL), {}, {}, {})
 }
 
 @LightDevicePreviews
 @Composable
 private fun HomeImportedPreview() = ShelfTheme {
-    HomeContent(HomeState(loaded = true, items = SAMPLE_ALL, messages = listOf("Imported discogs.csv: 12 new, 3 updated.")), {}, {})
+    HomeContent(HomeState(loaded = true, items = SAMPLE_ALL, messages = listOf("Imported discogs.csv: 12 new, 3 updated.")), {}, {}, {})
 }
 
 @LightDevicePreviews
@@ -58,7 +58,7 @@ private fun LibraryEmptyPreview() = ShelfTheme {
 @LightDevicePreviews
 @Composable
 private fun ViewPickerPreview() = ShelfTheme {
-    ViewPickerContent(MediaType.Book, ShelfView.Unread, {}, {})
+    ViewPickerContent(MediaType.Book, {}, {})
 }
 
 @LightDevicePreviews
@@ -99,8 +99,7 @@ private fun ResultsPreview() = ShelfTheme {
 @Composable
 private fun PreviewReadyPreview() = ShelfTheme {
     PreviewContent(
-        MediaType.Book,
-        PreviewState.Ready(Candidate("The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy", year = "2012", publisher = "Mariner Books", length = "300", code = "9780547928227")),
+        PreviewState.Ready(MediaType.Book, Candidate("The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy", year = "2012", publisher = "Mariner Books", length = "300", code = "9780547928227")),
         wishlistFirst = false, {}, {}, {},
     )
 }
@@ -109,8 +108,7 @@ private fun PreviewReadyPreview() = ShelfTheme {
 @Composable
 private fun PreviewCdPreview() = ShelfTheme {
     PreviewContent(
-        MediaType.CD,
-        PreviewState.Ready(Candidate("OK Computer", creator = "Radiohead", genre = "Alternative rock, Art rock", year = "1997", publisher = "Parlophone", length = "12", code = "724385522925")),
+        PreviewState.Ready(MediaType.CD, Candidate("OK Computer", creator = "Radiohead", genre = "Alternative rock, Art rock", year = "1997", publisher = "Parlophone", length = "12", code = "724385522925")),
         wishlistFirst = false, {}, {}, {},
     )
 }
@@ -119,8 +117,7 @@ private fun PreviewCdPreview() = ShelfTheme {
 @Composable
 private fun PreviewFilmPreview() = ShelfTheme {
     PreviewContent(
-        MediaType.DVD,
-        PreviewState.Ready(Candidate("The Matrix", creator = "Lana Wachowski, Lilly Wachowski", genre = "Science fiction, Thriller", year = "1999", publisher = "Village Roadshow Pictures", length = "136", code = "883929780594")),
+        PreviewState.Ready(MediaType.DVD, Candidate("The Matrix", creator = "Lana Wachowski, Lilly Wachowski", genre = "Science fiction, Thriller", year = "1999", publisher = "Village Roadshow Pictures", length = "136", code = "883929780594")),
         wishlistFirst = false, {}, {}, {},
     )
 }
@@ -145,14 +142,20 @@ private fun RecordPreview() = ShelfTheme {
 
 @LightDevicePreviews
 @Composable
-private fun SettingsPreview() = ShelfTheme {
-    SettingsContent({}, {}, {})
+private fun AddAnyPreview() = ShelfTheme {
+    AddAnyContent(null, {}, {}, {}, {})
 }
 
 @LightDevicePreviews
 @Composable
-private fun FilesPreview() = ShelfTheme {
-    FilesContent {}
+private fun ChooseTypePreview() = ShelfTheme {
+    ChooseTypeContent(PreviewState.ChooseType("0012345678905", "Collector's Box Set Volume 2"), {}, {})
+}
+
+@LightDevicePreviews
+@Composable
+private fun FilmPreview() = ShelfTheme {
+    ItemContent(SAMPLE_ALL.last(), SAMPLE_ALL, { _, _ -> }, confirmRemove = false, {}, {}, {}, {}, {})
 }
 
 @LightDevicePreviews
