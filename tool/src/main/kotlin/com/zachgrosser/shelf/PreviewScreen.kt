@@ -21,18 +21,18 @@ sealed interface PreviewSource {
 
 sealed interface PreviewState {
     data object Loading : PreviewState
-    data class NotFound(val code: String) : PreviewState
-    data class Failed(val message: String) : PreviewState
-    data class Ready(val candidate: Candidate, val existingId: String? = null) : PreviewState
+    data class NotFound(val type: MediaType, val code: String) : PreviewState
+    data class Failed(val type: MediaType?, val message: String) : PreviewState
+    data class ChooseType(val code: String, val product: String?) : PreviewState
+    data class Ready(val type: MediaType, val candidate: Candidate, val existingId: String? = null) : PreviewState
 }
 
+// [type] is null for a barcode scanned from the home screen, until it's sorted.
 class PreviewViewModel(
     private val store: ShelfStore,
-    private val type: MediaType,
+    private var type: MediaType?,
     private val source: PreviewSource,
 ) : LightViewModel<String>() {
-
-    private val catalog = Catalog.of(type)
 
     private val _state = MutableStateFlow<PreviewState>(PreviewState.Loading)
     val state: StateFlow<PreviewState> = _state
@@ -42,36 +42,60 @@ class PreviewViewModel(
     }
 
     fun load() {
+        val known = type
         viewModelScope.launch {
             _state.value = PreviewState.Loading
-            _state.value = when (source) {
-                is PreviewSource.Picked -> ready(catalog.complete(source.candidate))
-                is PreviewSource.Lookup -> catalog.byCode(source.code).fold(
-                    onSuccess = { found -> found?.let { ready(it) } ?: PreviewState.NotFound(source.code) },
-                    onFailure = { PreviewState.Failed(errorMessage(it, catalog.name)) },
+            _state.value = when {
+                source is PreviewSource.Picked -> ready(known!!, Catalog.of(known).complete(source.candidate))
+                source !is PreviewSource.Lookup -> return@launch
+                known != null -> lookUp(known, source.code)
+                else -> BarcodeSorter.sort(source.code).fold(
+                    onSuccess = { sorted ->
+                        val sortedType = sorted.type
+                        type = sortedType
+                        when {
+                            sortedType == null -> PreviewState.ChooseType(source.code, sorted.product)
+                            sorted.candidate == null -> PreviewState.NotFound(sortedType, source.code)
+                            else -> ready(sortedType, sorted.candidate)
+                        }
+                    },
+                    onFailure = { PreviewState.Failed(null, errorMessage(it, "the catalog")) },
                 )
             }
         }
     }
 
-    private suspend fun ready(candidate: Candidate): PreviewState.Ready {
+    fun choose(chosen: MediaType) {
+        type = chosen
+        load()
+    }
+
+    private suspend fun lookUp(type: MediaType, code: String): PreviewState {
+        val catalog = Catalog.of(type)
+        return catalog.byCode(code).fold(
+            onSuccess = { found -> found?.let { ready(type, it) } ?: PreviewState.NotFound(type, code) },
+            onFailure = { PreviewState.Failed(type, errorMessage(it, catalog.name)) },
+        )
+    }
+
+    private suspend fun ready(type: MediaType, candidate: Candidate): PreviewState.Ready {
         val existing = store.items().firstOrNull { sameItem(it, type, candidate.title, candidate.creator, candidate.code) }
-        return PreviewState.Ready(candidate, existing?.id)
+        return PreviewState.Ready(type, candidate, existing?.id)
     }
 
     fun add(owned: Boolean, done: (String) -> Unit) {
         val ready = _state.value as? PreviewState.Ready ?: return
-        viewModelScope.launch { done(store.add(ready.candidate, type, owned).id) }
+        viewModelScope.launch { done(store.add(ready.candidate, ready.type, owned).id) }
     }
 
-    fun addTitle(title: String, code: String, owned: Boolean, done: (String) -> Unit) {
+    fun addTitle(type: MediaType, title: String, code: String, owned: Boolean, done: (String) -> Unit) {
         viewModelScope.launch { done(store.add(Candidate(title.trim(), code = code), type, owned).id) }
     }
 }
 
 class PreviewScreen(
     sealedActivity: SealedLightActivity,
-    private val type: MediaType,
+    private val type: MediaType?,
     private val source: PreviewSource,
     private val wishlist: Boolean,
 ) : LightScreen<String, PreviewViewModel>(sealedActivity) {
@@ -87,21 +111,21 @@ class PreviewScreen(
         ShelfTheme {
             when (val current = state) {
                 PreviewState.Loading -> MessageScreen(title = "Looking up", message = "Looking it up…", onBack = { goBack() })
-                is PreviewState.Failed -> PreviewMessage(type, current.message, onRetry = viewModel::load, onBack = { goBack() })
+                is PreviewState.Failed -> PreviewMessage(current.type, current.message, onRetry = viewModel::load, onBack = { goBack() })
+                is PreviewState.ChooseType -> ChooseTypeContent(current, onPick = viewModel::choose, onBack = { goBack() })
                 is PreviewState.NotFound -> NotFoundContent(
-                    type = type,
+                    type = current.type,
                     code = current.code,
                     onManual = {
                         editText(title = "Title", text = "", singleLine = true, submitLabel = "NEXT") { result ->
                             if (result is LightTextEditResult.Submitted && result.text.isNotBlank()) {
-                                viewModel.addTitle(result.text, current.code, owned = !wishlist) { goBack(it) }
+                                viewModel.addTitle(current.type, result.text, current.code, owned = !wishlist) { goBack(it) }
                             }
                         }
                     },
                     onBack = { goBack() },
                 )
                 is PreviewState.Ready -> PreviewContent(
-                    type = type,
                     state = current,
                     wishlistFirst = wishlist,
                     onAdd = { owned -> viewModel.add(owned) { goBack(it) } },
@@ -115,7 +139,6 @@ class PreviewScreen(
 
 @Composable
 internal fun PreviewContent(
-    type: MediaType,
     state: PreviewState.Ready,
     wishlistFirst: Boolean,
     onAdd: (owned: Boolean) -> Unit,
@@ -123,6 +146,7 @@ internal fun PreviewContent(
     onBack: () -> Unit,
 ) {
     val found = state.candidate
+    val type = state.type
     ShelfPage(title = type.heading, onBack = onBack) {
         Summary(found.title, found.subtitle, found.creator)
         Field("Genre", found.genre, "Not known", onClick = null)
@@ -143,15 +167,32 @@ internal fun PreviewContent(
 @Composable
 internal fun NotFoundContent(type: MediaType, code: String, onManual: () -> Unit, onBack: () -> Unit) {
     ShelfPage(title = "Not found", onBack = onBack) {
-        val label = if (type.hasRead) "ISBN" else "barcode"
-        Note("${Catalog.of(type).codeSource} doesn't have $label $code. Try searching instead, or add it yourself; Shelf keeps the $label.")
+        val label = if (type.isBook) "ISBN" else "barcode"
+        Note("${label.replaceFirstChar { it.uppercase() }} $code isn't in ${Catalog.of(type).codeSource}. Try searching instead, or add it yourself; Shelf keeps the $label.")
         ActionRow("Enter it yourself", onManual)
     }
 }
 
+// Plain choice list, for a barcode nothing could sort.
 @Composable
-internal fun PreviewMessage(type: MediaType, message: String, onRetry: () -> Unit, onBack: () -> Unit) {
-    ShelfPage(title = type.heading, onBack = onBack) {
+internal fun ChooseTypeContent(state: PreviewState.ChooseType, onPick: (MediaType) -> Unit, onBack: () -> Unit) {
+    ShelfPage(title = "Which library?", onBack = onBack) {
+        Note(
+            if (state.product != null) {
+                "Shelf can't tell what “${state.product}” is."
+            } else {
+                "Shelf couldn't find barcode ${state.code}."
+            },
+        )
+        MediaType.entries.filterNot { it.isBook }.forEach { type ->
+            ListRow(title = type.title, onClick = { onPick(type) })
+        }
+    }
+}
+
+@Composable
+internal fun PreviewMessage(type: MediaType?, message: String, onRetry: () -> Unit, onBack: () -> Unit) {
+    ShelfPage(title = type?.heading ?: "Add", onBack = onBack) {
         Note(message)
         ActionRow("Try again", onRetry)
     }

@@ -140,7 +140,7 @@ class ViewPickerScreen(sealedActivity: SealedLightActivity, private val type: Me
 
 @Composable
 internal fun ViewPickerContent(type: MediaType, current: ShelfView, onPick: (ShelfView) -> Unit, onBack: () -> Unit) {
-    ShelfPage(title = "Show", onBack = onBack) {
+    ShelfPage(title = "Which ${type.nouns}", onBack = onBack) {
         ShelfView.of(type).forEach { view ->
             ListRow(
                 title = view.title(type),

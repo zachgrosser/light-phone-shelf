@@ -45,7 +45,11 @@ class BusyException(val service: String? = null) : Exception("${service ?: "The 
 
 class CatalogHttpException(val status: Int) : Exception("The catalog answered HTTP $status")
 
-fun errorMessage(error: Throwable, catalog: String): String = when (error) {
+fun errorMessage(error: Throwable, catalog: String): String = messageFor(error, catalog).replaceFirstChar { it.uppercase() }
+
+private fun messageFor(error: Throwable, catalog: String): String = when (error) {
+    is LookupsUsedUpException ->
+        "UPCitemdb has had too many barcodes from this connection today. Try again tomorrow, or search by title."
     is BusyException -> "${error.service ?: catalog} is busy. Try again in a minute."
     is CatalogHttpException -> "$catalog answered with an error (${error.status}). Try again later."
     is IOException -> "Couldn't reach $catalog. Check the phone is online."

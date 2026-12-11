@@ -237,6 +237,7 @@ class MusicBrainzParsingTest {
         )
         assertTrue(MusicBrainzApi.searchQuery("blue", MediaType.Vinyl)!!.endsWith("format:*Vinyl"))
         assertNull(MusicBrainzApi.searchQuery("  ", MediaType.Cassette))
+        assertFalse("format:" in MusicBrainzApi.searchQuery("blue", null)!!)
     }
 }
 
@@ -304,5 +305,32 @@ class WikidataTest {
         assertEquals("Sitcom, Mockumentary", FilmGenres.from(listOf("sitcom", "mockumentary")))
         assertEquals("Cyberpunk", FilmGenres.from(listOf("cyberpunk", "film noir")))
         assertEquals("", FilmGenres.from(emptyList()))
+    }
+}
+
+class ShopTitleTest {
+
+    @Test
+    fun `finds the artist and album in shop titles`() {
+        assertEquals("Best Coast" to "California Nights", MusicBrainzApi.albumOfProduct("Best Coast - California Nights - Music & Performance - Vinyl"))
+        assertEquals("Cat Stevens" to "Tea For The Tillerman", MusicBrainzApi.albumOfProduct("Stevens, Cat - Tea For The Tillerman - Vinyl (limited Gatefold 2xlp)"))
+        assertEquals("Minsk" to "Crash & The Draw", MusicBrainzApi.albumOfProduct("Minsk - Crash & The Draw - Vinyl"))
+        assertEquals("" to "The Powers That B", MusicBrainzApi.albumOfProduct("The Powers That B [LP] [PA]"))
+    }
+
+    @Test
+    fun `shop titles say which library`() {
+        assertEquals(MediaType.Vinyl, MediaType.parse("Best Coast - California Nights - Music & Performance - Vinyl"))
+        assertEquals(MediaType.Vinyl, MediaType.parse("The Powers That B [LP] [PA]"))
+        assertEquals(MediaType.DVD, MediaType.parse("Warner Brothers The Matrix (DVD)"))
+        assertEquals(MediaType.BluRay, MediaType.parse("Spirited Away [Blu-ray + DVD]"))
+        assertEquals(null, MediaType.parse("Collector's Box Set Volume 2"))
+    }
+
+    @Test
+    fun `reads UPCitemdb's answer`() {
+        val body = """{"code":"OK","total":1,"items":[{"ean":"0602547166098","title":"Best Coast - California Nights - Music & Performance - Vinyl","category":"Electronics > Video"}]}"""
+        assertEquals("Best Coast - California Nights - Music & Performance - Vinyl", UpcItemDb.parseTitle(body))
+        assertNull(UpcItemDb.parseTitle("""{"code":"OK","total":0,"items":[]}"""))
     }
 }

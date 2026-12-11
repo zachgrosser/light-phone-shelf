@@ -1,8 +1,8 @@
 # Shelf
 
-Shelf is a home library catalog for the Light Phone, for books, CDs, cassettes, vinyl, DVDs, Blu-rays and VHS. Scan the barcode, or search by title, album or artist, and it goes on your shelf with its author, artist or director, genre and year. Mark books read or unread, keep a wishlist of things you don't own yet, and leave notes on each one, like who you lent it to.
+Shelf is a home library catalog for the Light Phone, for books, CDs, cassettes, vinyl, DVDs, Blu-rays and VHS. Scan the barcode, or search by title, album or artist, and it goes on your shelf with its author, artist or director, genre and year. Mark books read and films watched, note the year you got each one, keep a wishlist of things you don't own yet, and leave notes on each one, like who you lent it to.
 
-Your shelf stays on the phone. Shelf only goes online to look things up: books on [Open Library](https://openlibrary.org), music on [MusicBrainz](https://musicbrainz.org), films and TV on [Wikidata](https://www.wikidata.org), with film barcodes turned into titles by [UPCitemdb](https://www.upcitemdb.com). No ads, no tracking. Through Light's Tool Manager you can download each library as a CSV, or upload one to import (Goodreads and Discogs exports work too).
+Your shelf stays on the phone. Shelf only goes online to look things up: books on [Open Library](https://openlibrary.org), music on [MusicBrainz](https://musicbrainz.org), films and TV on [Wikidata](https://www.wikidata.org), with [UPCitemdb](https://www.upcitemdb.com) naming barcodes those don't know. No ads, no tracking. Through Light's Tool Manager you can download each library as a CSV, or upload one to import (Goodreads and Discogs exports work too).
 
 More on how it works: [tool/README.md](../tool/README.md)
 

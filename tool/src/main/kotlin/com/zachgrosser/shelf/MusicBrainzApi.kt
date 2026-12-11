@@ -16,22 +16,43 @@ import kotlinx.serialization.json.jsonPrimitive
 class MusicBrainzApi(private val type: MediaType) : Catalog {
 
     override val name = "MusicBrainz"
+    override val codeSource = "MusicBrainz or ${UpcItemDb.NAME}"
 
+    // MusicBrainz is missing plenty of barcodes, records especially. A shop usually knows the
+    // album, so search for that instead.
     override suspend fun byCode(code: String): Result<Candidate?> = catalogCall {
+        release(code)?.let { return@catalogCall complete(it.first.copy(code = code)) }
+        UpcItemDb.title(code)?.let { fromProduct(code, it) }
+    }
+
+    // A release with this barcode, and its format if it's one Shelf has a library for. One
+    // barcode can cover a few pressings, so this library's format comes first.
+    suspend fun release(code: String): Pair<Candidate, MediaType?>? {
         val query = "barcode:(" + Barcode.variants(code).joinToString(" OR ") + ")"
         val releases = parseReleases(get("release", "query" to query, "limit" to "10"))
-        // One barcode can cover a few pressings; prefer the one in this format.
-        val release = releases.firstOrNull { it.second == type } ?: releases.firstOrNull()
-        release?.first?.let { complete(it.copy(code = code)) }
+        return releases.firstOrNull { it.second == type } ?: releases.firstOrNull()
+    }
+
+    // "Best Coast - California Nights - Music & Performance - Vinyl" finds California Nights.
+    // This library's format first, then any; failing both, the shop's title is still a start.
+    suspend fun fromProduct(code: String, product: String): Candidate {
+        val (artist, album) = albumOfProduct(product)
+        val words = "$artist $album"
+        val found = albums(words, inFormat = true).firstOrNull() ?: albums(words, inFormat = false).firstOrNull()
+        return (found?.let { complete(it) } ?: Candidate(album, creator = artist)).copy(code = code)
     }
 
     override suspend fun search(query: String): Result<List<Candidate>> = catalogCall {
-        val q = searchQuery(query, type) ?: return@catalogCall emptyList()
-        // Many pressings of the same album come back; show each album once.
+        albums(query, inFormat = true).take(MAX_RESULTS)
+    }
+
+    // Many pressings of the same album come back; each album once.
+    private suspend fun albums(text: String, inFormat: Boolean): List<Candidate> {
+        val q = searchQuery(text, if (inFormat) type else null) ?: return emptyList()
         val albums = parseReleases(get("release", "query" to q, "limit" to "40"))
             .map { it.first }
             .distinctBy { it.ref.ifEmpty { it.title + "|" + it.creator } }
-        Fuzzy.rankCandidates(query, albums).take(MAX_RESULTS)
+        return Fuzzy.rankCandidates(text, albums)
     }
 
     // Genres belong to the album (the release group), not to each pressing.
@@ -58,7 +79,7 @@ class MusicBrainzApi(private val type: MediaType) : Catalog {
                 return@withLock response.bodyAsText()
             }
         }
-        throw BusyException()
+        throw BusyException("MusicBrainz")
     }
 
     companion object {
@@ -73,18 +94,39 @@ class MusicBrainzApi(private val type: MediaType) : Catalog {
 
         // Every word has to be in the album title or artist, exactly or (from four letters) with a
         // typo: "rumors fleetwod mac" finds Rumours.
-        fun searchQuery(text: String, type: MediaType): String? {
+        fun searchQuery(text: String, type: MediaType?): String? {
             val words = Fuzzy.queryTokens(text)
             if (words.isEmpty()) return null
             val format = when (type) {
-                MediaType.CD -> "*CD"
-                MediaType.Cassette -> "*Cassette"
-                else -> "*Vinyl"
+                MediaType.CD -> " AND format:*CD"
+                MediaType.Cassette -> " AND format:*Cassette"
+                MediaType.Vinyl -> " AND format:*Vinyl"
+                else -> ""
             }
             return words.joinToString(" AND ") { word ->
                 val fuzzy = if (word.length >= 4) " OR release:$word~ OR artist:$word~" else ""
                 "(release:$word OR artist:$word$fuzzy)"
-            } + " AND format:$format"
+            } + format
+        }
+
+        private val BRACKETS = Regex("\\s*[(\\[][^)\\]]*[)\\]]")
+        private val SHOP_PARTS = Regex("^(music|music & performance|vinyl|lp|cd|cassette|tape|album|.*records)$", RegexOption.IGNORE_CASE)
+        private val EXTRAS = Regex(
+            "\\b(vinyl|[0-9]*x?lp|cd|cassette|180 ?(g|gm|gram)|gatefold|limited|edition|deluxe|remaster(ed)?|reissue|explicit)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val LAST_FIRST = Regex("^([^,]+), ([^,]+)$")
+
+        // Shop titles are mostly "Artist - Album - Category - Format". Returns artist and album,
+        // the artist empty when there's only one part.
+        fun albumOfProduct(product: String): Pair<String, String> {
+            val parts = product.replace(BRACKETS, " ").split(" - ")
+                .map { it.replace(EXTRAS, " ").replace(Regex("\\s+"), " ").trim() }
+                .filter { it.isNotEmpty() && !SHOP_PARTS.matches(it) }
+            if (parts.size < 2) return "" to parts.firstOrNull().orEmpty().ifEmpty { product.trim() }
+            // "Stevens, Cat" to "Cat Stevens".
+            val artist = LAST_FIRST.matchEntire(parts[0])?.let { "${it.groupValues[2]} ${it.groupValues[1]}" } ?: parts[0]
+            return artist to parts[1]
         }
 
         fun parseReleases(body: String): List<Pair<Candidate, MediaType?>> {

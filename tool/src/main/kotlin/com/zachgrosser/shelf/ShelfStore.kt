@@ -23,7 +23,8 @@ class ShelfStore(filesDir: File, private val onChange: (List<Item>) -> Unit = {}
     suspend fun items(): List<Item> = locked { read().items }
 
     suspend fun add(candidate: Candidate, type: MediaType, owned: Boolean): Item {
-        val item = candidate.toItem(newId(), type, owned, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val item = candidate.toItem(newId(), type, owned, now, acquired = if (owned) yearAt(now) else "")
         update { it + item }
         return item
     }

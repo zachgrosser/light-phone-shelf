@@ -69,9 +69,13 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeVi
                     viewModel.clearMessages()
                     navigateTo({ LibraryScreen(it, type) })
                 },
-                onSettings = {
+                onAdd = {
                     viewModel.clearMessages()
-                    navigateTo({ SettingsScreen(it) })
+                    navigateTo({ AddAnyScreen(it) }) { id -> navigateTo({ ItemScreen(it, id) }) }
+                },
+                onAbout = {
+                    viewModel.clearMessages()
+                    navigateTo({ AboutScreen(it) })
                 },
             )
         }
@@ -79,17 +83,19 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeVi
 }
 
 @Composable
-internal fun HomeContent(state: HomeState, onLibrary: (MediaType) -> Unit, onSettings: () -> Unit) {
+internal fun HomeContent(state: HomeState, onLibrary: (MediaType) -> Unit, onAdd: () -> Unit, onAbout: () -> Unit) {
     ShelfPage(
         title = "Shelf",
         onBack = null,
-        rightButton = LightBarButton.LightIcon(icon = LightIcons.SETTINGS, onClick = onSettings, contentDescription = "Settings"),
+        rightButton = LightBarButton.LightIcon(icon = LightIcons.ADD, onClick = onAdd, contentDescription = "Add something"),
     ) {
         state.messages.forEach { StatusLine(it) }
         if (!state.loaded) return@ShelfPage
         MediaType.entries.forEach { type ->
             ListRow(title = type.title, detail = libraryDetail(type, state.items), onClick = { onLibrary(type) })
         }
+        ListHeading("")
+        ListRow(title = "About Shelf", detail = "Export, import and privacy", onClick = onAbout)
     }
 }
 
