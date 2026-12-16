@@ -132,6 +132,34 @@ class ModelsTest {
         assertEquals("2026", bought.acquiredYear)
         assertEquals("1998", wished.copy(acquired = "1998").owning(1_790_000_000_000).acquired)
     }
+
+    @Test
+    fun `finds what's already on the shelf`() {
+        val shelf = books + listOf(
+            Item("m", MediaType.DVD, "The Matrix", creator = "Lana Wachowski, Lilly Wachowski", code = "085391163121"),
+            Item("r", MediaType.Vinyl, "OK Computer", creator = "Radiohead"),
+        )
+        assertEquals("1", findOnShelf(shelf, MediaType.Book, "Hobbit", "j.r.r. tolkien", "")?.id)
+        // Typed by hand, with no author.
+        assertEquals("1", findOnShelf(shelf, MediaType.Book, "the hobbit", "", "")?.id)
+        assertEquals("3", findOnShelf(shelf, MediaType.Book, "Piranesi", "Susanna Clarke", "")?.id)
+        assertEquals(null, findOnShelf(shelf, MediaType.Book, "The Hobbit", "Someone Else", ""))
+        assertEquals("m", findOnShelf(shelf, MediaType.DVD, "Something", "", "085391163121")?.id)
+        // The same film on another format, but a barcode only counts in its own library.
+        assertEquals("m", findOnShelf(shelf, MediaType.BluRay, "The Matrix", "", "")?.id)
+        assertEquals(null, findOnShelf(shelf, MediaType.BluRay, "Something", "", "085391163121"))
+        assertEquals("r", findOnShelf(shelf, MediaType.CD, "OK Computer", "Radiohead", "")?.id)
+        assertEquals(null, findOnShelf(shelf, MediaType.Book, "OK Computer", "", ""))
+        assertEquals(null, findOnShelf(shelf, MediaType.DVD, "OK Computer", "", ""))
+    }
+
+    @Test
+    fun `says where it already is`() {
+        val dune = Item("d", title = "Dune", acquired = "2019")
+        assertEquals("You already have this in Books, acquired 2019.", alreadyOnShelf(MediaType.Book, dune))
+        assertEquals("This is already on your Books wishlist.", alreadyOnShelf(MediaType.Book, dune.copy(owned = false)))
+        assertEquals("You already have this as a DVD.", alreadyOnShelf(MediaType.BluRay, dune.copy(type = MediaType.DVD)))
+    }
 }
 
 class CsvTest {

@@ -24,7 +24,7 @@ sealed interface PreviewState {
     data class NotFound(val type: MediaType, val code: String) : PreviewState
     data class Failed(val type: MediaType?, val message: String) : PreviewState
     data class ChooseType(val code: String, val product: String?) : PreviewState
-    data class Ready(val type: MediaType, val candidate: Candidate, val existingId: String? = null) : PreviewState
+    data class Ready(val type: MediaType, val candidate: Candidate, val existing: Item? = null) : PreviewState
 }
 
 // [type] is null for a barcode scanned from the home screen, until it's sorted.
@@ -78,18 +78,26 @@ class PreviewViewModel(
         )
     }
 
-    private suspend fun ready(type: MediaType, candidate: Candidate): PreviewState.Ready {
-        val existing = store.items().firstOrNull { sameItem(it, type, candidate.title, candidate.creator, candidate.code) }
-        return PreviewState.Ready(type, candidate, existing?.id)
-    }
+    private suspend fun ready(type: MediaType, candidate: Candidate): PreviewState.Ready =
+        PreviewState.Ready(type, candidate, findOnShelf(store.items(), type, candidate.title, candidate.creator, candidate.code))
 
     fun add(owned: Boolean, done: (String) -> Unit) {
         val ready = _state.value as? PreviewState.Ready ?: return
         viewModelScope.launch { done(store.add(ready.candidate, ready.type, owned).id) }
     }
 
+    fun moveToShelf(done: (String) -> Unit) {
+        val existing = (_state.value as? PreviewState.Ready)?.existing ?: return
+        viewModelScope.launch { store.edit(existing.id) { it.owning(System.currentTimeMillis()) }?.let { done(it.id) } }
+    }
+
+    // Typed by hand after a barcode found nothing: stop and say so if it's already here.
     fun addTitle(type: MediaType, title: String, code: String, owned: Boolean, done: (String) -> Unit) {
-        viewModelScope.launch { done(store.add(Candidate(title.trim(), code = code), type, owned).id) }
+        val candidate = Candidate(title.trim(), code = code)
+        viewModelScope.launch {
+            val ready = ready(type, candidate)
+            if (ready.existing != null) _state.value = ready else done(store.add(candidate, type, owned).id)
+        }
     }
 }
 
@@ -129,7 +137,8 @@ class PreviewScreen(
                     state = current,
                     wishlistFirst = wishlist,
                     onAdd = { owned -> viewModel.add(owned) { goBack(it) } },
-                    onOpenExisting = { current.existingId?.let { goBack(it) } },
+                    onOpenExisting = { current.existing?.let { goBack(it.id) } },
+                    onMoveToShelf = { viewModel.moveToShelf { goBack(it) } },
                     onBack = { goBack() },
                 )
             }
@@ -143,25 +152,44 @@ internal fun PreviewContent(
     wishlistFirst: Boolean,
     onAdd: (owned: Boolean) -> Unit,
     onOpenExisting: () -> Unit,
+    onMoveToShelf: () -> Unit,
     onBack: () -> Unit,
 ) {
     val found = state.candidate
     val type = state.type
+    val existing = state.existing
+    val here = existing?.type == type
     ShelfPage(title = type.heading, onBack = onBack) {
+        if (existing != null) Note(alreadyOnShelf(type, existing))
         Summary(found.title, found.subtitle, found.creator)
         Field("Genre", found.genre, "Not known", onClick = null)
         val released = listOf(found.year, found.publisher).filter { it.isNotEmpty() }.joinToString(", ")
         if (released.isNotEmpty()) Field(type.released, released, "", onClick = null)
         if (found.length.isNotEmpty()) Field(type.length, found.length, "", onClick = null)
         if (found.code.isNotEmpty()) Field(type.code, found.code, "", onClick = null)
-        ListHeading(if (state.existingId != null) "Already in your ${type.nouns}" else "Add it")
-        if (state.existingId != null) ActionRow("Open it", onOpenExisting)
-        val actions = listOf<Pair<String, () -> Unit>>(
-            "Add to shelf" to { onAdd(true) },
-            "Add to wishlist" to { onAdd(false) },
-        )
-        (if (wishlistFirst) actions.reversed() else actions).forEach { (text, action) -> ActionRow(text, action) }
+        if (existing != null) {
+            ListHeading(if (existing.owned) "On your shelf" else "On your wishlist")
+            ActionRow("Open it", onOpenExisting)
+            if (here && !existing.owned) ActionRow("Got it: move to shelf", onMoveToShelf)
+        }
+        // Moving it is the only sensible way to add a wishlist item again.
+        val wished = here && existing?.owned == false
+        if (!wished) {
+            ListHeading(if (here) "Add another copy" else "Add it")
+            val actions = listOf<Pair<String, () -> Unit>>(
+                "Add to shelf" to { onAdd(true) },
+                "Add to wishlist" to { onAdd(false) },
+            )
+            (if (wishlistFirst) actions.reversed() else actions).forEach { (text, action) -> ActionRow(text, action) }
+        }
     }
+}
+
+fun alreadyOnShelf(type: MediaType, existing: Item): String = when {
+    existing.type != type -> "You already have this as a ${existing.type.noun}."
+    !existing.owned -> "This is already on your ${type.title} wishlist."
+    existing.acquiredYear.isNotEmpty() -> "You already have this in ${type.title}, acquired ${existing.acquiredYear}."
+    else -> "You already have this in ${type.title}."
 }
 
 @Composable

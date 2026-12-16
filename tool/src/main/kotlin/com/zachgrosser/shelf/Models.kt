@@ -185,6 +185,22 @@ fun sameItem(a: Item, type: MediaType, title: String, creator: String, code: Str
     return sortKey(a.title) == sortKey(title) && a.creator.lowercase() == creator.lowercase() && title.isNotBlank()
 }
 
+// Albums and films come in several formats; a book is only ever a book.
+fun MediaType.sameKind(other: MediaType): Boolean =
+    this == other || (isMusic && other.isMusic) || (!isBook && !isMusic && !other.isBook && !other.isMusic)
+
+// Something being added that's already on the shelf, in this library first, then the same album
+// or film in another format. Looser than sameItem: a title typed by hand has no creator to check.
+fun findOnShelf(items: List<Item>, type: MediaType, title: String, creator: String, code: String): Item? {
+    fun matches(item: Item): Boolean {
+        if (item.type == type && code.isNotEmpty() && item.code == code) return true
+        if (title.isBlank() || sortKey(item.title) != sortKey(title)) return false
+        return creator.isBlank() || item.creator.isBlank() || item.creator.equals(creator, ignoreCase = true)
+    }
+    return items.firstOrNull { it.type == type && matches(it) }
+        ?: items.firstOrNull { it.type != type && type.sameKind(it.type) && matches(it) }
+}
+
 private val YEAR = Regex("\\b(1[0-9]{3}|20[0-9]{2})\\b")
 
 // Dates come as "2012", "March 2012", "2012-03-01" and so on.
