@@ -100,7 +100,7 @@ private fun ResultsPreview() = ShelfTheme {
 private fun PreviewReadyPreview() = ShelfTheme {
     PreviewContent(
         PreviewState.Ready(MediaType.Book, Candidate("The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy", year = "2012", publisher = "Mariner Books", length = "300", code = "9780547928227")),
-        wishlistFirst = false, {}, {}, {},
+        wishlistFirst = false, {}, {}, {}, {},
     )
 }
 
@@ -109,7 +109,7 @@ private fun PreviewReadyPreview() = ShelfTheme {
 private fun PreviewCdPreview() = ShelfTheme {
     PreviewContent(
         PreviewState.Ready(MediaType.CD, Candidate("OK Computer", creator = "Radiohead", genre = "Alternative rock, Art rock", year = "1997", publisher = "Parlophone", length = "12", code = "724385522925")),
-        wishlistFirst = false, {}, {}, {},
+        wishlistFirst = false, {}, {}, {}, {},
     )
 }
 
@@ -118,7 +118,20 @@ private fun PreviewCdPreview() = ShelfTheme {
 private fun PreviewFilmPreview() = ShelfTheme {
     PreviewContent(
         PreviewState.Ready(MediaType.DVD, Candidate("The Matrix", creator = "Lana Wachowski, Lilly Wachowski", genre = "Science fiction, Thriller", year = "1999", publisher = "Village Roadshow Pictures", length = "136", code = "883929780594")),
-        wishlistFirst = false, {}, {}, {},
+        wishlistFirst = false, {}, {}, {}, {},
+    )
+}
+
+@LightDevicePreviews
+@Composable
+private fun PreviewOnShelfPreview() = ShelfTheme {
+    PreviewContent(
+        PreviewState.Ready(
+            MediaType.BluRay,
+            Candidate("The Matrix", creator = "Lana Wachowski, Lilly Wachowski", year = "1999", code = "883929780594"),
+            existing = Item("1", MediaType.DVD, "The Matrix", creator = "Lana Wachowski, Lilly Wachowski"),
+        ),
+        wishlistFirst = false, {}, {}, {}, {},
     )
 }
 

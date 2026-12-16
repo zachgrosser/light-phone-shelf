@@ -46,8 +46,16 @@ class AddViewModel(private val store: ShelfStore, private val type: MediaType) :
         _message.value = text
     }
 
-    fun addTitle(title: String, owned: Boolean, done: (String) -> Unit) {
-        viewModelScope.launch { done(store.add(Candidate(title.trim()), type, owned).id) }
+    // [onShelf] gets it instead when it's already on the shelf, to show before adding another.
+    fun addTitle(title: String, owned: Boolean, onShelf: (Candidate) -> Unit, done: (String) -> Unit) {
+        val candidate = Candidate(title.trim())
+        viewModelScope.launch {
+            if (findOnShelf(store.items(), type, candidate.title, "", "") != null) {
+                onShelf(candidate)
+            } else {
+                done(store.add(candidate, type, owned).id)
+            }
+        }
     }
 }
 
@@ -131,7 +139,14 @@ class AddScreen(sealedActivity: SealedLightActivity, private val type: MediaType
         viewModel.say(null)
         editText(title = "Title", text = "", singleLine = true, submitLabel = "NEXT") { result ->
             if (result is LightTextEditResult.Submitted && result.text.isNotBlank()) {
-                viewModel.addTitle(result.text, owned = !wishlist, done = ::finish)
+                viewModel.addTitle(
+                    result.text,
+                    owned = !wishlist,
+                    onShelf = { candidate ->
+                        navigateTo({ PreviewScreen(it, type, PreviewSource.Picked(candidate), wishlist) }, ::finish)
+                    },
+                    done = ::finish,
+                )
             }
         }
     }
