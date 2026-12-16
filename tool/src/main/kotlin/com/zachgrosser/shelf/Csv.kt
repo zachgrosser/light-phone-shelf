@@ -9,7 +9,7 @@ object Csv {
     fun header(type: MediaType): List<String> =
         listOf("id", "type", "title") + (if (type.isBook) listOf("subtitle") else emptyList()) +
             listOf(type.creator, "genre", "year", type.publisher, type.length, type.code).map { it.lowercase() } +
-            listOfNotNull(type.done?.lowercase()) + listOf("wishlist", "notes", "acquired")
+            listOfNotNull(type.done?.lowercase()) + listOf("wishlist", "notes", "acquired", "location", "lent to", "lent since")
 
     private enum class Column(vararg val names: String) {
         Id("id"),
@@ -30,6 +30,9 @@ object Csv {
         Notes("notes", "note", "private notes", "collection notes"),
         // Older Shelf files and Goodreads have the day it was added instead.
         Acquired("acquired", "year acquired", "added", "date added"),
+        Location("location", "where", "shelf location", "place"),
+        LentTo("lent to", "lent_to", "loaned to", "borrowed by", "borrower"),
+        LentSince("lent since", "lent_since", "lent on", "loaned on", "date lent"),
     }
 
     fun encode(items: List<Item>, type: MediaType): String = buildString {
@@ -40,7 +43,8 @@ object Csv {
                 listOf(item.id, type.name, item.title) + (if (type.isBook) listOf(item.subtitle) else emptyList()) +
                     listOf(item.creator, item.genre, item.year, item.publisher, item.length, item.code) +
                     (if (type.hasDone) listOf(yesNo(item.read)) else emptyList()) +
-                    listOf(yesNo(!item.owned), item.notes, if (item.owned) item.acquiredYear else ""),
+                    listOf(yesNo(!item.owned), item.notes, if (item.owned) item.acquiredYear else "") +
+                    listOf(item.location, item.lentTo, if (item.isLent && item.lentSince > 0) isoDate(item.lentSince) else ""),
             )
         }
     }
@@ -154,15 +158,42 @@ object Csv {
                 acquired = cell(Column.Acquired)?.let { yearOf(it).ifEmpty { it } }
                     ?.takeIf { it != base.acquiredYear } ?: base.acquired,
             )
+            val lentTo = cell(Column.LentTo) ?: base.lentTo
+            val since = cell(Column.LentSince)?.let(::dateMillis)
+            val loaned = item.copy(
+                location = cell(Column.Location) ?: base.location,
+                lentTo = lentTo,
+                lentSince = when {
+                    lentTo.isBlank() -> 0
+                    since != null -> since
+                    lentTo == base.lentTo && base.lentSince > 0 -> base.lentSince
+                    else -> now
+                },
+            )
             if (index >= 0) {
-                if (item != base) updated++
-                items[index] = item
+                if (loaned != base) updated++
+                items[index] = loaned
             } else {
                 added++
-                items.add(item)
+                items.add(loaned)
             }
         }
         return ImportResult(items, added, updated, skipped)
+    }
+
+    private val DATE = Regex("(\\d{4})-(\\d{1,2})(?:-(\\d{1,2}))?")
+
+    private fun isoDate(millis: Long): String =
+        java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+
+    // "2026-03-14" or "2026-03"; anything else isn't a date we can trust.
+    private fun dateMillis(text: String): Long? {
+        val match = DATE.find(text.trim()) ?: return null
+        val (year, month, day) = match.destructured
+        return runCatching {
+            java.time.LocalDate.of(year.toInt(), month.toInt(), day.ifEmpty { "1" }.toInt())
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }.getOrNull()
     }
 
     private fun yes(value: String): Boolean? = when (value.trim().lowercase()) {

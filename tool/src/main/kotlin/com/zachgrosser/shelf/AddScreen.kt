@@ -152,8 +152,14 @@ class AddScreen(sealedActivity: SealedLightActivity, private val type: MediaType
     }
 }
 
+sealed interface AddResult {
+    data class Added(val id: String) : AddResult
+    // A stack was added or discarded; [message] says which.
+    data class Stack(val message: String) : AddResult
+}
+
 // Adding from the home screen: a barcode finds its own library, otherwise pick one.
-class AddAnyViewModel : LightViewModel<String>() {
+class AddAnyViewModel : LightViewModel<AddResult>() {
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
@@ -163,7 +169,7 @@ class AddAnyViewModel : LightViewModel<String>() {
     }
 }
 
-class AddAnyScreen(sealedActivity: SealedLightActivity) : LightScreen<String, AddAnyViewModel>(sealedActivity) {
+class AddAnyScreen(sealedActivity: SealedLightActivity) : LightScreen<AddResult, AddAnyViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<AddAnyViewModel>
         get() = AddAnyViewModel::class.java
@@ -173,12 +179,19 @@ class AddAnyScreen(sealedActivity: SealedLightActivity) : LightScreen<String, Ad
     @Composable
     override fun Content() {
         val message by viewModel.message.collectAsState()
+        val stack = Stacks.current?.entries?.collectAsState()?.value.orEmpty()
         ShelfTheme {
             AddAnyContent(
                 message = message,
+                stacked = stack.size,
                 onScan = ::scan,
+                onStack = {
+                    viewModel.say(null)
+                    val session = Stacks.open(lightContext.shelfStore())
+                    navigateTo({ StackScanScreen(it, session) }) { done -> goBack(AddResult.Stack(done)) }
+                },
                 onCode = ::typeCode,
-                onLibrary = { type -> navigateTo({ AddScreen(it, type, wishlist = false) }) { id -> goBack(id) } },
+                onLibrary = { type -> navigateTo({ AddScreen(it, type, wishlist = false) }) { id -> goBack(AddResult.Added(id)) } },
                 onBack = { goBack() },
             )
         }
@@ -193,7 +206,7 @@ class AddAnyScreen(sealedActivity: SealedLightActivity) : LightScreen<String, Ad
     }
 
     private fun lookUp(code: String) =
-        navigateTo({ PreviewScreen(it, null, PreviewSource.Lookup(code), wishlist = false) }) { id -> goBack(id) }
+        navigateTo({ PreviewScreen(it, null, PreviewSource.Lookup(code), wishlist = false) }) { id -> goBack(AddResult.Added(id)) }
 
     private fun typeCode() {
         viewModel.say(null)
@@ -213,7 +226,9 @@ class AddAnyScreen(sealedActivity: SealedLightActivity) : LightScreen<String, Ad
 @Composable
 internal fun AddAnyContent(
     message: String?,
+    stacked: Int,
     onScan: () -> Unit,
+    onStack: () -> Unit,
     onCode: () -> Unit,
     onLibrary: (MediaType) -> Unit,
     onBack: () -> Unit,
@@ -221,6 +236,11 @@ internal fun AddAnyContent(
     ShelfPage(title = "Add", onBack = onBack) {
         message?.let { StatusLine(it) }
         ListRow(title = "Scan barcode", detail = "Shelf works out which library it goes in", onClick = onScan)
+        ListRow(
+            title = "Scan a stack",
+            detail = if (stacked > 0) "$stacked scanned, not added yet" else "Keep scanning, check them all after",
+            onClick = onStack,
+        )
         ListRow(title = "Type the barcode", detail = "For a barcode that won't scan", onClick = onCode)
         ListHeading("Or search a library")
         MediaType.entries.forEach { type -> ListRow(title = type.title, onClick = { onLibrary(type) }) }

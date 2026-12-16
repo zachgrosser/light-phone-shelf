@@ -11,8 +11,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+// [people] are names things have been lent to, newest first, so they can be picked again.
 @Serializable
-data class Library(val items: List<Item> = emptyList())
+data class Library(val items: List<Item> = emptyList(), val people: List<String> = emptyList())
 
 // Every library in one JSON file in the tool's private storage. [onChange] gets everything
 // after each save, so the CSVs can follow.
@@ -21,6 +22,19 @@ class ShelfStore(filesDir: File, private val onChange: (List<Item>) -> Unit = {}
     private val file = File(filesDir, "shelf.json")
 
     suspend fun items(): List<Item> = locked { read().items }
+
+    suspend fun people(): List<String> = locked { read().people }
+
+    suspend fun lend(id: String, person: String, now: Long): Item? {
+        val name = person.trim()
+        val edited = edit(id) { it.copy(lentTo = name, lentSince = now) }
+        locked {
+            val library = read()
+            val people = (listOf(name) + library.people.filterNot { it.equals(name, ignoreCase = true) }).take(MAX_PEOPLE)
+            write(library.copy(people = people))
+        }
+        return edited
+    }
 
     suspend fun add(candidate: Candidate, type: MediaType, owned: Boolean): Item {
         val now = System.currentTimeMillis()
@@ -45,8 +59,9 @@ class ShelfStore(filesDir: File, private val onChange: (List<Item>) -> Unit = {}
 
     suspend fun update(change: (List<Item>) -> List<Item>): List<Item> {
         val items = locked {
-            val updated = change(read().items)
-            write(Library(updated))
+            val library = read()
+            val updated = change(library.items)
+            write(library.copy(items = updated))
             updated
         }
         changes.value++
@@ -79,6 +94,7 @@ class ShelfStore(filesDir: File, private val onChange: (List<Item>) -> Unit = {}
 
     companion object {
         private val lock = Mutex()
+        private const val MAX_PEOPLE = 30
         private val json = Json { ignoreUnknownKeys = true }
 
         // Bumped on every save, so open screens can reload.

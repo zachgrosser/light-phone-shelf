@@ -1,8 +1,8 @@
 [tool]
 id = "com.zachgrosser.shelf"
 label = "Shelf"
-versionCode = 2
-versionName = "0.1.1"
+versionCode = 3
+versionName = "0.2.0"
 # INTERNET: look things up on Open Library, MusicBrainz, Wikidata and UPCitemdb. CAMERA: scan barcodes.
 permissions = ["android.permission.INTERNET", "android.permission.CAMERA"]
 # tool-manager-provider: a CSV per library to download, and an Import folder, in Light's Tool Manager.

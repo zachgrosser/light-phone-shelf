@@ -7,9 +7,12 @@ A home library catalog for the Light Phone III (and later the Light Flip): books
 - **Libraries.** Shelf opens on Books, CDs, Cassettes, Vinyl, DVDs, Blu-rays and VHS, with how many of each you have. They all work the same way: books are read or unread, films watched or unwatched, and music is just in your library or on your wishlist.
 - **Add** with + on the home screen: scan or type a barcode and Shelf works out which library it goes in (asking if it can't tell), or pick a library to search. A library's own + also has:
   scan the barcode, search (title or author for books, album or artist for music, title for films), type the barcode or ISBN, or enter it yourself. Search copes with typos ("rumors fleetwod mac" finds Rumours). You see the details, genre included, before choosing **Add to shelf** or **Add to wishlist**. If it's already there, Shelf says so first: in this library (with the year you got it), on the wishlist (with **Got it: move to shelf**), or the same album or film in another format. You can still add another copy. Titles you type yourself are checked too.
-- **Browse** with the title at the top (or the list icon), which opens **Which books** (records, DVDs…): everything you own, the wishlist, and Unread and Read for books, Unwatched and Watched for films. Each opens on top of that list, so Back returns to it.
+- **Scan a stack**, under + on the home screen, is for a pile at once. The camera reopens after each barcode (three dots while it does) and Shelf looks them up behind it, one at a time. **Done** opens the stack sorted into New, Already have, Not found and Left out; tap one to leave it out or put it back, or a not-found one to add it yourself. **Next** gives the whole stack one place and year before adding it to the shelf or wishlist. A stack you leave keeps until it's added or discarded, while Shelf stays open.
+- **Browse** with the title at the top (or the list icon), which opens **Which books** (records, DVDs…): everything you own, the wishlist, **Lent out** (longest loans first), and Unread and Read for books, Unwatched and Watched for films. Each opens on top of that list, so Back returns to it.
 - **Search a library** with the magnifying glass. It looks at titles, authors, artists or directors, genres, barcodes and notes, and also copes with typos.
 - **An item's screen** has the wishlist switch (and Read or Watched), notes, and every detail, each editable by tapping it. **Acquired** is the year it joined your library: the year you added it, or took it off the wishlist, until you change it. Under **More like this**, the author, artist or directors and each genre open a list of everything in that library that shares it, with each one's status. Tap a status there to change it without opening the item.
+- **Lending.** On an item you own, **Lent to** picks someone you've lent to before or types a new name, and Shelf notes the month. **Got it back** clears it.
+- **Places.** **Where** on an item picks or types a place (a room, a shelf, a box). **Places** on the home screen lists them with what's in each, plus what has no place yet. Renaming a place moves everything in it.
 - **About Shelf**, at the bottom of the home screen, explains export, import and privacy. In Light's **Tool Manager**, the Library folder has a CSV per library, and CSVs uploaded to the Import folder are merged in next time Shelf opens.
 
 ## Where things are
@@ -24,6 +27,7 @@ A home library catalog for the Light Phone III (and later the Light Flip): books
 | `OpenLibraryApi.kt`, `MusicBrainzApi.kt`, `WikidataApi.kt` | The three catalogs, and parsing their answers |
 | `UpcItemDb.kt` | A shop's name for a barcode, when the catalog doesn't know it |
 | `Sorting.kt` | Which library a barcode scanned from the home screen goes in |
+| `Stack.kt` | Scanning a stack: the scans, the lookup queue and the review's groups |
 | `Csv.kt` | Writing each library's CSV, and reading and merging uploaded ones |
 | `ShelfStore.kt` | Everything, saved as one JSON file in the tool's private storage |
 | `LibraryFiles.kt`, `ShelfEntryPoint.kt` | The Tool Manager folders |
@@ -67,16 +71,16 @@ MusicBrainz's core data is CC0, as is Wikidata's. Genres come from its community
 ## The CSVs
 
 ```
-books.csv     id,type,title,subtitle,author,genre,year,publisher,pages,isbn,read,wishlist,notes,acquired
-cds.csv       id,type,title,artist,genre,year,label,tracks,barcode,wishlist,notes,acquired
+books.csv     id,type,title,subtitle,author,genre,year,publisher,pages,isbn,read,wishlist,notes,acquired,location,lent to,lent since
+cds.csv       id,type,title,artist,genre,year,label,tracks,barcode,wishlist,notes,acquired,location,lent to,lent since
 cassettes.csv (same as cds.csv)
 vinyl.csv     (same as cds.csv)
-dvds.csv      id,type,title,director,genre,year,studio,minutes,barcode,watched,wishlist,notes,acquired
+dvds.csv      id,type,title,director,genre,year,studio,minutes,barcode,watched,wishlist,notes,acquired,location,lent to,lent since
 blu-rays.csv  (same as dvds.csv)
 vhs.csv       (same as dvds.csv)
 ```
 
-`read`, `watched` and `wishlist` are `yes` or `no`, and `acquired` is a year (empty for the wishlist). Imports take the year from an `added` or Goodreads `Date Added` column too. A file other than books.csv only appears once that library has something in it, and every file is rewritten after each change.
+`read`, `watched` and `wishlist` are `yes` or `no`, and `acquired` is a year (empty for the wishlist). `lent since` is a date (`2026-03-14`, or just `2026-03`); leave `lent to` empty for things at home. Imports take the year from an `added` or Goodreads `Date Added` column too. A file other than books.csv only appears once that library has something in it, and every file is rewritten after each change.
 
 An import needs a **Title** column; the rest are optional, and common names from other apps work too (Goodreads' ISBN13, Exclusive Shelf and Private Notes; Discogs' Artist, Label, Format, Released and Collection Notes; see `Csv.kt`). Each row goes to the library its Type or Format column names (CD, Cassette or Tape, Vinyl or LP, DVD, Blu-ray, VHS), or else the one the file name suggests (`cds.csv`, `My records.csv`), or else Books. It then updates the item in that library with the same `id`, the same code, or the same title and creator; otherwise it's new. Only columns that are in the file change, and an import never removes anything. A file without a Title column is renamed `… (not imported).csv` and left in Import.
 
