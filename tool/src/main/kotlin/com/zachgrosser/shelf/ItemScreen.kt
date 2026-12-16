@@ -49,7 +49,7 @@ enum class ItemField(val singleLine: Boolean = true) {
             Title -> "Untitled"
             Subtitle -> "None"
             Year, Acquired -> "Year"
-            Notes -> "Thoughts, tags, who has it…"
+            Notes -> "Thoughts, tags…"
             else -> "Not set"
         }
 
@@ -115,6 +115,16 @@ class ItemViewModel(private val store: ShelfStore, private val id: String) : Lig
 
     fun toggleWishlist() = edit { if (it.owned) it.copy(owned = false) else it.owning(System.currentTimeMillis()) }
 
+    fun lend(person: String) {
+        if (person.isBlank()) return
+        _state.update { it.copy(confirmRemove = false) }
+        viewModelScope.launch { store.lend(id, person, System.currentTimeMillis()) }
+    }
+
+    fun gotBack() = edit { it.copy(lentTo = "", lentSince = 0) }
+
+    fun place(location: String) = edit { it.copy(location = location.trim()) }
+
     private fun edit(change: (Item) -> Item) {
         _state.update { it.copy(confirmRemove = false) }
         viewModelScope.launch { store.edit(id, change) }
@@ -166,6 +176,9 @@ class ItemScreen(sealedActivity: SealedLightActivity, private val id: String) :
                     },
                     onToggleRead = viewModel::toggleRead,
                     onToggleWishlist = viewModel::toggleWishlist,
+                    onPlace = { navigateTo({ PickScreen(it, PickKind.Place, item.location) }) { place -> viewModel.place(place) } },
+                    onLend = { navigateTo({ PickScreen(it, PickKind.Person, item.lentTo) }) { person -> viewModel.lend(person) } },
+                    onGotBack = viewModel::gotBack,
                     onRemove = { viewModel.remove { goBack() } },
                     onBack = { goBack() },
                 )
@@ -183,14 +196,30 @@ internal fun ItemContent(
     onEdit: (ItemField) -> Unit,
     onToggleRead: () -> Unit,
     onToggleWishlist: () -> Unit,
+    onPlace: () -> Unit,
+    onLend: () -> Unit,
+    onGotBack: () -> Unit,
     onRemove: () -> Unit,
     onBack: () -> Unit,
+    now: Long = System.currentTimeMillis(),
 ) {
     val type = item.type
     ShelfPage(title = if (item.owned) type.heading else "Wishlist", onBack = onBack) {
+        if (item.owned && item.isLent) Note(listOf("Lent to ${item.lentTo}", lentSince(item, now)).filter { it.isNotEmpty() }.joinToString(" ") + ".")
         Summary(item.title, item.subtitle, item.creator, onClick = { onEdit(ItemField.Title) })
         type.done?.let { Toggle(it, item.read, onToggleRead) }
         Toggle("On wishlist", !item.owned, onToggleWishlist)
+        // Only what you own can be somewhere, or lent out.
+        if (item.owned) {
+            Field("Where", item.location, "Not set", onClick = onPlace)
+            Field(
+                "Lent to",
+                if (item.isLent) loanValue(item) else "",
+                "Nobody",
+                onClick = onLend,
+            )
+            if (item.isLent) ActionRow("Got it back", onGotBack)
+        }
         NotesField(item.notes, onClick = { onEdit(ItemField.Notes) })
         val tags = tagsOf(item, TagKind.Creator).map { TagKind.Creator to it } + tagsOf(item, TagKind.Genre).map { TagKind.Genre to it }
         if (tags.isNotEmpty()) {

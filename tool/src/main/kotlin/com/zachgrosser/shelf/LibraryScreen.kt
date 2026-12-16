@@ -121,7 +121,11 @@ internal fun LibraryContent(
                 shown.forEach { item ->
                     ListRow(
                         title = item.title,
-                        detail = if (state.view == ShelfView.Wishlist) item.creator else describe(item),
+                        detail = when (state.view) {
+                            ShelfView.Wishlist -> item.creator
+                            ShelfView.LentOut -> loanDetail(item, System.currentTimeMillis())
+                            else -> describe(item)
+                        },
                         onClick = { onItem(item.id) },
                     )
                 }

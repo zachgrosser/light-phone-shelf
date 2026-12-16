@@ -49,6 +49,8 @@ class HomeViewModel(private val store: ShelfStore, private val files: LibraryFil
     }
 
     fun clearMessages() = _state.update { it.copy(messages = emptyList()) }
+
+    fun say(message: String) = _state.update { it.copy(messages = listOf(message)) }
 }
 
 @InitialScreen
@@ -71,7 +73,16 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeVi
                 },
                 onAdd = {
                     viewModel.clearMessages()
-                    navigateTo({ AddAnyScreen(it) }) { id -> navigateTo({ ItemScreen(it, id) }) }
+                    navigateTo({ AddAnyScreen(it) }) { result ->
+                        when (result) {
+                            is AddResult.Added -> navigateTo({ ItemScreen(it, result.id) })
+                            is AddResult.Stack -> viewModel.say(result.message)
+                        }
+                    }
+                },
+                onPlaces = {
+                    viewModel.clearMessages()
+                    navigateTo({ PlacesScreen(it) })
                 },
                 onAbout = {
                     viewModel.clearMessages()
@@ -83,7 +94,13 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeVi
 }
 
 @Composable
-internal fun HomeContent(state: HomeState, onLibrary: (MediaType) -> Unit, onAdd: () -> Unit, onAbout: () -> Unit) {
+internal fun HomeContent(
+    state: HomeState,
+    onLibrary: (MediaType) -> Unit,
+    onAdd: () -> Unit,
+    onPlaces: () -> Unit,
+    onAbout: () -> Unit,
+) {
     ShelfPage(
         title = "Shelf",
         onBack = null,
@@ -95,13 +112,20 @@ internal fun HomeContent(state: HomeState, onLibrary: (MediaType) -> Unit, onAdd
             ListRow(title = type.title, detail = libraryDetail(type, state.items), onClick = { onLibrary(type) })
         }
         ListHeading("")
+        val places = placesOf(state.items).size
+        ListRow(title = "Places", detail = if (places == 0) "Where things are kept" else placeCount(places), onClick = onPlaces)
         ListRow(title = "About Shelf", detail = "Export, import and privacy", onClick = onAbout)
     }
 }
 
-// "12 books, 3 on wishlist"
+// "12 books, 2 lent out, 3 on wishlist"
 fun libraryDetail(type: MediaType, items: List<Item>): String {
     val ofType = items.filter { it.type == type }
     val wishlist = ofType.count { !it.owned }
-    return type.count(ofType.size - wishlist) + if (wishlist > 0) ", $wishlist on wishlist" else ""
+    val lent = ofType.count { it.owned && it.isLent }
+    return type.count(ofType.size - wishlist) +
+        (if (lent > 0) ", $lent lent out" else "") +
+        (if (wishlist > 0) ", $wishlist on wishlist" else "")
 }
+
+fun placeCount(n: Int) = if (n == 1) "1 place" else "$n places"

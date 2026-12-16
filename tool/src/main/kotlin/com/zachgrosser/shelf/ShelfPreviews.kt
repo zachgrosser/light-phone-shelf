@@ -10,14 +10,14 @@ import androidx.compose.ui.tooling.preview.Preview
 annotation class LightDevicePreviews
 
 private val SAMPLE_BOOKS = listOf(
-    Item("1", title = "The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy", year = "2012", publisher = "Mariner Books", length = "300", code = "9780547928227", read = true, notes = "Lent to Sam in March.", acquired = "2019"),
+    Item("1", title = "The Hobbit", creator = "J.R.R. Tolkien", genre = "Fantasy", year = "2012", publisher = "Mariner Books", length = "300", code = "9780547928227", read = true, notes = "First edition was my grandmother's.", acquired = "2019", location = "Hallway", lentTo = "Sam", lentSince = 1773446400000),
     Item("2", title = "Project Hail Mary", creator = "Andy Weir", genre = "Science fiction"),
-    Item("3", title = "A Room of One's Own", creator = "Virginia Woolf", genre = "Essays", read = true),
+    Item("3", title = "A Room of One's Own", creator = "Virginia Woolf", genre = "Essays", read = true, location = "Hallway"),
     Item("4", title = "Piranesi", creator = "Susanna Clarke", genre = "Fantasy", owned = false),
 )
 
 private val SAMPLE_RECORDS = listOf(
-    Item("5", MediaType.Vinyl, "Rumours", creator = "Fleetwood Mac", genre = "Soft rock, Pop rock", year = "1977", publisher = "Warner Bros. Records", length = "11", code = "075992731310", notes = "Gatefold, a bit worn."),
+    Item("5", MediaType.Vinyl, "Rumours", creator = "Fleetwood Mac", genre = "Soft rock, Pop rock", year = "1977", publisher = "Warner Bros. Records", length = "11", code = "075992731310", notes = "Gatefold, a bit worn.", location = "Living room"),
     Item("6", MediaType.Vinyl, "Kind of Blue", creator = "Miles Davis", genre = "Modal jazz, Cool jazz", year = "1959"),
     Item("7", MediaType.Vinyl, "Tusk", creator = "Fleetwood Mac", genre = "Soft rock", owned = false),
 )
@@ -28,13 +28,13 @@ private val SAMPLE_ALL = SAMPLE_BOOKS + SAMPLE_RECORDS + Item("8", MediaType.CD,
 @LightDevicePreviews
 @Composable
 private fun HomePreview() = ShelfTheme {
-    HomeContent(HomeState(loaded = true, items = SAMPLE_ALL), {}, {}, {})
+    HomeContent(HomeState(loaded = true, items = SAMPLE_ALL), {}, {}, {}, {})
 }
 
 @LightDevicePreviews
 @Composable
 private fun HomeImportedPreview() = ShelfTheme {
-    HomeContent(HomeState(loaded = true, items = SAMPLE_ALL, messages = listOf("Imported discogs.csv: 12 new, 3 updated.")), {}, {}, {})
+    HomeContent(HomeState(loaded = true, items = SAMPLE_ALL, messages = listOf("Imported discogs.csv: 12 new, 3 updated.")), {}, {}, {}, {})
 }
 
 @LightDevicePreviews
@@ -144,19 +144,19 @@ private fun NotFoundPreview() = ShelfTheme {
 @LightDevicePreviews
 @Composable
 private fun ItemPreview() = ShelfTheme {
-    ItemContent(SAMPLE_BOOKS[0], SAMPLE_BOOKS, { _, _ -> }, confirmRemove = false, {}, {}, {}, {}, {})
+    ItemContent(SAMPLE_BOOKS[0], SAMPLE_BOOKS, { _, _ -> }, confirmRemove = false, {}, {}, {}, {}, {}, {}, {}, {})
 }
 
 @LightDevicePreviews
 @Composable
 private fun RecordPreview() = ShelfTheme {
-    ItemContent(SAMPLE_RECORDS[0], SAMPLE_RECORDS, { _, _ -> }, confirmRemove = false, {}, {}, {}, {}, {})
+    ItemContent(SAMPLE_RECORDS[0], SAMPLE_RECORDS, { _, _ -> }, confirmRemove = false, {}, {}, {}, {}, {}, {}, {}, {})
 }
 
 @LightDevicePreviews
 @Composable
 private fun AddAnyPreview() = ShelfTheme {
-    AddAnyContent(null, {}, {}, {}, {})
+    AddAnyContent(null, 0, {}, {}, {}, {}, {})
 }
 
 @LightDevicePreviews
@@ -168,7 +168,7 @@ private fun ChooseTypePreview() = ShelfTheme {
 @LightDevicePreviews
 @Composable
 private fun FilmPreview() = ShelfTheme {
-    ItemContent(SAMPLE_ALL.last(), SAMPLE_ALL, { _, _ -> }, confirmRemove = false, {}, {}, {}, {}, {})
+    ItemContent(SAMPLE_ALL.last(), SAMPLE_ALL, { _, _ -> }, confirmRemove = false, {}, {}, {}, {}, {}, {}, {}, {})
 }
 
 @LightDevicePreviews
@@ -196,4 +196,48 @@ private fun ArtistPreview() = ShelfTheme {
 @Composable
 private fun StatusPickerPreview() = ShelfTheme {
     StatusPickerContent(MediaType.Book, "Piranesi", Status.Wishlist, {}, {})
+}
+
+private val SAMPLE_STACK = listOf(
+    StackEntry("9780593135204", StackLookup.Found(MediaType.Book, Candidate("Project Hail Mary", creator = "Andy Weir"))),
+    StackEntry("9780525559474", StackLookup.Found(MediaType.Book, Candidate("The Midnight Library", creator = "Matt Haig"))),
+    StackEntry("9780547928227", StackLookup.Found(MediaType.Book, Candidate("The Hobbit"), onShelf = SAMPLE_BOOKS[0])),
+    StackEntry("0602547288936"),
+    StackEntry("0000000000000", StackLookup.NotFound(MediaType.CD)),
+)
+
+@LightDevicePreviews
+@Composable
+private fun PickPersonPreview() = ShelfTheme {
+    PickContent(PickKind.Person, "", PickState(true, pickChoices(PickKind.Person, SAMPLE_ALL, listOf("Sam", "Priya"))), {}, {}, {})
+}
+
+@LightDevicePreviews
+@Composable
+private fun PlacesPreview() = ShelfTheme {
+    PlacesContent(PlacesState(true, SAMPLE_ALL), {}, {})
+}
+
+@LightDevicePreviews
+@Composable
+private fun PlacePreview() = ShelfTheme {
+    PlaceContent(PlaceState("Hallway", true, SAMPLE_ALL), {}, {}, {})
+}
+
+@LightDevicePreviews
+@Composable
+private fun StackScanPreview() = ShelfTheme {
+    StackScanContent(SAMPLE_STACK, notice = null, resting = true, camera = {}, onDone = {}, onBack = {})
+}
+
+@LightDevicePreviews
+@Composable
+private fun StackReviewPreview() = ShelfTheme {
+    StackReviewContent(groupStack(SAMPLE_STACK), {}, {}, {})
+}
+
+@LightDevicePreviews
+@Composable
+private fun StackFinishPreview() = ShelfTheme {
+    StackFinishContent(FinishState(where = "Hallway", acquired = "2026"), groupStack(SAMPLE_STACK), {}, {}, {}, {}, {})
 }

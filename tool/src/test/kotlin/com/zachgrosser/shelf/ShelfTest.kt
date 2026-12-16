@@ -56,7 +56,7 @@ class ModelsTest {
 
     @Test
     fun `music has no read and unread`() {
-        assertEquals(listOf(ShelfView.All, ShelfView.Wishlist), ShelfView.of(MediaType.Vinyl))
+        assertEquals(listOf(ShelfView.All, ShelfView.LentOut, ShelfView.Wishlist), ShelfView.of(MediaType.Vinyl))
         assertEquals(listOf(Status.Owned, Status.Wishlist), Status.choices(MediaType.CD))
         val record = Item("r", MediaType.Vinyl, "Rumours", creator = "Fleetwood Mac", read = true)
         assertEquals(Status.Owned, Status.of(record))
@@ -108,12 +108,12 @@ class ModelsTest {
 
     @Test
     fun `films are watched, music is neither`() {
-        assertEquals(listOf(ShelfView.All, ShelfView.Unread, ShelfView.Read, ShelfView.Wishlist), ShelfView.of(MediaType.VHS))
+        assertEquals(listOf(ShelfView.All, ShelfView.Unread, ShelfView.Read, ShelfView.LentOut, ShelfView.Wishlist), ShelfView.of(MediaType.VHS))
         assertEquals("Unwatched", ShelfView.Unread.title(MediaType.DVD))
         assertEquals("DVDs you own and have watched", ShelfView.Read.detail(MediaType.DVD))
         assertEquals("No VHS tapes marked watched yet. Open a VHS tape and turn on Watched.", ShelfView.Read.empty(MediaType.VHS))
         assertEquals("Wishlist, watched", Status.WishlistRead.label(MediaType.BluRay))
-        assertEquals(listOf(ShelfView.All, ShelfView.Wishlist), ShelfView.of(MediaType.CD))
+        assertEquals(listOf(ShelfView.All, ShelfView.LentOut, ShelfView.Wishlist), ShelfView.of(MediaType.CD))
         val film = Item("m", MediaType.DVD, "The Matrix", creator = "Lana Wachowski", read = true)
         assertEquals("Lana Wachowski · Watched", describe(film))
         assertEquals(Status.WishlistRead, Status.of(film.copy(owned = false)))
@@ -174,8 +174,8 @@ class CsvTest {
             Item("b", title = "Piranesi", creator = "Susanna Clarke", owned = false),
         )
         val csv = Csv.encode(books, MediaType.Book)
-        assertTrue(csv.startsWith("id,type,title,subtitle,author,genre,year,publisher,pages,isbn,read,wishlist,notes,acquired\r\n"))
-        assertTrue("back by May\",2019\r\n" in csv)
+        assertTrue(csv.startsWith("id,type,title,subtitle,author,genre,year,publisher,pages,isbn,read,wishlist,notes,acquired,location,lent to,lent since\r\n"))
+        assertTrue("back by May\",2019,,,\r\n" in csv)
         val result = Csv.merge(emptyList(), csv, MediaType.Book, newId, now = 0)
         assertEquals(2, result.added)
         assertEquals(books.map { it.copy(addedAt = 0) }, result.items.map { it.copy(addedAt = 0) })
@@ -248,7 +248,7 @@ class CsvTest {
             Item("r", MediaType.Vinyl, "Rumours", creator = "Fleetwood Mac", publisher = "Warner Bros.", length = "11", code = "075992731310", owned = false),
         )
         val vinyl = Csv.encode(items, MediaType.Vinyl)
-        assertEquals("id,type,title,artist,genre,year,label,tracks,barcode,wishlist,notes,acquired\r\nr,Vinyl,Rumours,Fleetwood Mac,,,Warner Bros.,11,075992731310,yes,,\r\n", vinyl)
+        assertEquals("id,type,title,artist,genre,year,label,tracks,barcode,wishlist,notes,acquired,location,lent to,lent since\r\nr,Vinyl,Rumours,Fleetwood Mac,,,Warner Bros.,11,075992731310,yes,,,,,\r\n", vinyl)
         assertFalse("Hobbit" in vinyl)
         // Read back into a shelf that has neither, under the wrong default: the type column wins.
         val result = Csv.merge(emptyList(), vinyl, MediaType.Book, newId, now = 0)
@@ -258,7 +258,7 @@ class CsvTest {
     @Test
     fun `video files name their columns for film`() {
         assertEquals(
-            listOf("id", "type", "title", "director", "genre", "year", "studio", "minutes", "barcode", "watched", "wishlist", "notes", "acquired"),
+            listOf("id", "type", "title", "director", "genre", "year", "studio", "minutes", "barcode", "watched", "wishlist", "notes", "acquired", "location", "lent to", "lent since"),
             Csv.header(MediaType.BluRay),
         )
         val film = Item("m", MediaType.BluRay, "The Matrix", creator = "Lana Wachowski, Lilly Wachowski", length = "136")

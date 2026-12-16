@@ -84,7 +84,14 @@ data class Item(
     val addedAt: Long = 0,
     // The year it joined the library. Empty means the year it was added to Shelf.
     val acquired: String = "",
+    // Who has it, and since when (millis). Empty when it's at home.
+    val lentTo: String = "",
+    val lentSince: Long = 0,
+    // Where it's kept, in the owner's own words: "Attic, box 3".
+    val location: String = "",
 ) {
+    val isLent: Boolean get() = lentTo.isNotBlank()
+
     val acquiredYear: String
         get() = acquired.ifEmpty { if (addedAt > 0) yearAt(addedAt) else "" }
 
@@ -125,12 +132,13 @@ data class Candidate(
 }
 
 enum class ShelfView {
-    All, Unread, Read, Wishlist;
+    All, Unread, Read, LentOut, Wishlist;
 
     fun title(type: MediaType) = when (this) {
         All -> type.title
         Unread -> type.notDone
         Read -> type.done ?: name
+        LentOut -> "Lent out"
         Wishlist -> name
     }
 
@@ -138,6 +146,7 @@ enum class ShelfView {
         All -> "Every ${type.noun} you own"
         Unread -> "${type.nouns.capitalized()} you own and haven't ${type.done?.lowercase()}"
         Read -> "${type.nouns.capitalized()} you own and have ${type.done?.lowercase()}"
+        LentOut -> "${type.nouns.capitalized()} someone else has"
         Wishlist -> "${type.nouns.capitalized()} you'd like to get"
     }
 
@@ -145,6 +154,7 @@ enum class ShelfView {
         All -> "No ${type.nouns} yet. Tap + to add one by scanning its barcode or searching for it."
         Unread -> "No ${type.notDone.lowercase()} ${type.nouns}."
         Read -> "No ${type.nouns} marked ${type.done?.lowercase()} yet. Open a ${type.noun} and turn on ${type.done}."
+        LentOut -> "Nothing lent out. To lend a ${type.noun}, open it and tap Lent to."
         Wishlist -> "${type.nouns.capitalized()} you'd like to get go here. " +
             "Tap +, find one and choose Add to wishlist."
     }
@@ -153,11 +163,12 @@ enum class ShelfView {
         All -> item.owned
         Unread -> item.owned && !item.read
         Read -> item.owned && item.read
+        LentOut -> item.owned && item.isLent
         Wishlist -> !item.owned
     }
 
     companion object {
-        fun of(type: MediaType) = if (type.hasDone) entries else listOf(All, Wishlist)
+        fun of(type: MediaType) = if (type.hasDone) entries else listOf(All, LentOut, Wishlist)
     }
 }
 
@@ -167,17 +178,62 @@ private val LEADING_ARTICLE = Regex("^(the|a|an)\\s+", RegexOption.IGNORE_CASE)
 
 fun sortKey(title: String): String = title.trim().replace(LEADING_ARTICLE, "").lowercase()
 
+// Loans come longest first, so the ones to ask about are on top.
 fun itemsIn(view: ShelfView, items: List<Item>): List<Item> =
-    items.filter(view::includes).sortedWith(compareBy({ sortKey(it.title) }, { it.creator.lowercase() }))
+    items.filter(view::includes).sortedWith(
+        if (view == ShelfView.LentOut) compareBy({ it.lentSince }, { sortKey(it.title) }) else byTitle,
+    )
+
+val byTitle: Comparator<Item> = compareBy({ sortKey(it.title) }, { it.creator.lowercase() })
 
 fun describe(item: Item): String = listOfNotNull(
     item.creator.ifBlank { null },
     when {
         !item.owned -> "Wishlist"
+        item.isLent -> "Lent to ${item.lentTo}"
         item.read && item.type.hasDone -> item.type.done
         else -> null
     },
 ).joinToString(" · ")
+
+private val MONTH = java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.ENGLISH)
+private val MONTH_YEAR = java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.ENGLISH)
+
+private fun dateAt(millis: Long) = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+
+// "March 2026", for the Lent to field.
+fun monthYear(millis: Long): String = dateAt(millis).format(MONTH_YEAR)
+
+// "since March", or "since March 2025" once it's another year.
+fun lentSince(item: Item, now: Long): String {
+    if (item.lentSince <= 0) return ""
+    val since = dateAt(item.lentSince)
+    return "since " + since.format(if (since.year == dateAt(now).year) MONTH else MONTH_YEAR)
+}
+
+// "Sam, March 2026"
+fun loanValue(item: Item): String =
+    listOf(item.lentTo, if (item.lentSince > 0) monthYear(item.lentSince) else "").filter { it.isNotEmpty() }.joinToString(", ")
+
+// "Sam · since March"
+fun loanDetail(item: Item, now: Long): String =
+    listOf(item.lentTo, lentSince(item, now)).filter { it.isNotEmpty() }.joinToString(" · ")
+
+// "14 books, 3 VHS tapes", in library order.
+fun countByType(items: List<Item>): String =
+    MediaType.entries.mapNotNull { type -> items.count { it.type == type }.takeIf { it > 0 }?.let(type::count) }
+        .joinToString(", ")
+
+// Places in use, with what's in each; "attic" and "Attic" are one place. Wishlist items
+// aren't anywhere yet.
+fun placesOf(items: List<Item>): List<Pair<String, List<Item>>> =
+    items.filter { it.owned && it.location.isNotBlank() }
+        .groupBy { it.location.trim().lowercase() }
+        .values.map { group -> group.first().location.trim() to group }
+        .sortedBy { it.first.lowercase() }
+
+fun inPlace(item: Item, place: String?): Boolean =
+    item.owned && if (place == null) item.location.isBlank() else item.location.trim().equals(place, ignoreCase = true)
 
 fun sameItem(a: Item, type: MediaType, title: String, creator: String, code: String): Boolean {
     if (a.type != type) return false
